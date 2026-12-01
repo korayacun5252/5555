@@ -117,37 +117,29 @@ def process_products(
     return finished_df, unique_df
 
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def sanitize_excel_value(value: object) -> object:
-    """Neutralize leading formula characters so Excel treats values as plain text."""
-    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
-        return f"'{value}"
-    return value
-
-
 def export_to_excel(
     finished_df: pd.DataFrame,
     unique_df: pd.DataFrame,
     output_path: str | Path,
 ) -> Path:
     """Write finished products and unique single glasses to a two-sheet Excel file."""
-    out = Path(output_path)
+    out = Path(output_path).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    safe_finished = finished_df.apply(lambda col: col.map(sanitize_excel_value))
-    safe_unique = unique_df.apply(lambda col: col.map(sanitize_excel_value))
-
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
-        safe_finished.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
-        safe_unique.to_excel(writer, sheet_name="Tek Camlar", index=False)
+        finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
+        unique_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
 
         for sheet_name in ("Bitmiş Ürünler", "Tek Camlar"):
             ws = writer.sheets[sheet_name]
             ws.freeze_panes = "A2"
             for cell in ws[1]:
                 cell.font = Font(bold=True)
+            for row in ws.iter_rows(min_row=2):
+                for cell in row:
+                    if isinstance(cell.value, str):
+                        cell.data_type = "s"
+                        cell.quotePrefix = True
             for column_cells in ws.columns:
                 max_len = max(
                     (len(str(cell.value)) for cell in column_cells if cell.value is not None),
@@ -368,9 +360,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def validate_output_path(image_paths: Sequence[str | Path], output_path: str | Path) -> None:
     """Ensure the Excel output path does not overwrite any input image."""
-    resolved_output = Path(output_path).resolve()
+    resolved_output = Path(output_path).expanduser().resolve()
     for image_path in image_paths:
-        if Path(image_path).resolve() == resolved_output:
+        if Path(image_path).expanduser().resolve() == resolved_output:
             raise ValueError(
                 f"Çıktı dosyası bir giriş görüntüsünün üzerine yazılamaz: {output_path}"
             )

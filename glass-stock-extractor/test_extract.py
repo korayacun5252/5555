@@ -180,8 +180,10 @@ class TestGlassStockExtractor(unittest.TestCase):
 
             self.assertEqual(img_path.read_bytes(), original_bytes)
 
-    def test_export_neutralizes_excel_formulas(self) -> None:
-        finished_df, unique_df = extract.process_products(["=1+1 + 4 mm FÜME"])
+    def test_export_preserves_text_without_formula_execution(self) -> None:
+        finished_df, unique_df = extract.process_products(
+            ["=1+1 + -4 mm FÜME", "@4 mm DC + 4 mm FÜME"]
+        )
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "safe.xlsx"
             extract.export_to_excel(finished_df, unique_df, out_path)
@@ -191,9 +193,13 @@ class TestGlassStockExtractor(unittest.TestCase):
                 ws = wb[sheet_name]
                 for row in ws.iter_rows(min_row=2):
                     for cell in row:
-                        self.assertNotEqual(cell.data_type, "f")
-            self.assertTrue(str(wb["Bitmiş Ürünler"]["A2"].value).startswith("'="))
-            self.assertTrue(str(wb["Tek Camlar"]["A2"].value).startswith("'="))
+                        if cell.value is not None:
+                            self.assertIn(cell.data_type, ("s", "inlineStr"))
+                            self.assertTrue(cell.quotePrefix)
+            self.assertEqual(wb["Bitmiş Ürünler"]["A2"].value, "=1")
+            self.assertEqual(wb["Bitmiş Ürünler"]["C2"].value, "-4 MM FÜME")
+            self.assertEqual(wb["Bitmiş Ürünler"]["A3"].value, "@4 MM DÜZCAM")
+            self.assertEqual(wb["Tek Camlar"]["A2"].value, "=1")
 
 
 if __name__ == "__main__":
