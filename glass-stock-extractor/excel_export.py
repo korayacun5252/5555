@@ -102,7 +102,7 @@ def infer_glasstr_glass_type(component: str) -> str:
         return "Diğer"
     if any(k in upper for k in ("FÜME", "FUME", "BRONZ", "YEŞİL", "YESIL", "MAVİ", "MAVI", "RENKLİ", "RENKLI")):
         return "Renkli Düzcam"
-    if "DÜZCAM" in upper or "DUZCAM" in upper:
+    if any(k in upper for k in ("DÜZCAM", "DUZCAM", "DÜZ CAM", "DUZ CAM")):
         return "Düzcam"
     return "Diğer"
 

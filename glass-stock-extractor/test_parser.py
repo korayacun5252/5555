@@ -170,6 +170,7 @@ class TestGlassParserAndExport(unittest.TestCase):
         self.assertEqual(infer_glasstr_glass_type("6 MM LOW-E CAM"), "Kaplamalı Cam")
         self.assertEqual(infer_glasstr_glass_type("8 MM MAVİ TENTESOL REFLEKTE"), "Reflekte Cam")
         self.assertEqual(infer_glasstr_glass_type("4+4 LAMİNE CAM"), "Lamine Cam")
+        self.assertEqual(infer_glasstr_glass_type("4 MM DÜZ CAM"), "Düzcam")
 
         self.assertEqual(len(combos_df), 3)
         self.assertEqual(
