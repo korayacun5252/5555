@@ -126,7 +126,8 @@ def export_to_excel(
     out = Path(output_path).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with pd.ExcelWriter(out, engine="openpyxl") as writer:
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
         unique_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
 
@@ -148,6 +149,7 @@ def export_to_excel(
                 col_letter = column_cells[0].column_letter
                 ws.column_dimensions[col_letter].width = max(14, max_len + 4)
 
+    out.write_bytes(buf.getvalue())
     return out
 
 

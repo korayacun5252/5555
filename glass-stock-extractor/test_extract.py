@@ -201,6 +201,14 @@ class TestGlassStockExtractor(unittest.TestCase):
             self.assertEqual(wb["Bitmiş Ürünler"]["A3"].value, "@4 MM DÜZCAM")
             self.assertEqual(wb["Tek Camlar"]["A2"].value, "=1")
 
+    def test_failed_export_does_not_write_partial_file(self) -> None:
+        finished_df, unique_df = extract.process_products(["=1+1 + \x00BAD"])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "partial.xlsx"
+            with self.assertRaises(Exception):
+                extract.export_to_excel(finished_df, unique_df, out_path)
+            self.assertFalse(out_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
