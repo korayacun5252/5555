@@ -190,7 +190,7 @@ def build_sheets_data(
               tüm bileşenlerin tekilleştirilmiş listesi.
     """
     parsed_rows: List[List[str]] = []
-    unique_singles: List[str] = []
+    unique_singles: List[Tuple[str, str]] = []
     seen_singles: set[str] = set()
 
     for product in products:
@@ -201,9 +201,13 @@ def build_sheets_data(
             parsed_rows.append([apply_label_prefix(comp, label) for comp in components])
         for comp in components:
             base_comp, _ = split_temper_flag(comp)
-            if base_comp and base_comp not in seen_singles:
-                seen_singles.add(base_comp)
-                unique_singles.append(base_comp)
+            if not base_comp:
+                continue
+            labeled_comp = apply_label_prefix(base_comp, label)
+            dedup_key = tr_upper(labeled_comp)
+            if dedup_key not in seen_singles:
+                seen_singles.add(dedup_key)
+                unique_singles.append((labeled_comp, base_comp))
 
     max_cols = max((len(row) for row in parsed_rows), default=2)
     num_cols = max(2, max_cols)
@@ -213,11 +217,11 @@ def build_sheets_data(
     finished_df = pd.DataFrame(padded_rows, columns=col_names)
     single_rows = [
         {
-            "Tek Cam": apply_label_prefix(comp, label),
-            "Kalınlık (mm)": extract_thickness_mm(comp),
-            "GlassTR Cam Tipi": infer_glasstr_glass_type(comp),
+            "Tek Cam": labeled_comp,
+            "Kalınlık (mm)": extract_thickness_mm(raw_comp),
+            "GlassTR Cam Tipi": infer_glasstr_glass_type(raw_comp),
         }
-        for comp in unique_singles
+        for labeled_comp, raw_comp in unique_singles
     ]
     single_df = pd.DataFrame(
         single_rows,
@@ -243,8 +247,11 @@ def build_combinations_df(
         components = parse_product(product)
         if len(components) < 2:
             continue
-        layers = [split_temper_flag(comp) for comp in components]
-        key = tuple(layers)
+        layers = [
+            (apply_label_prefix(base, label), is_temp)
+            for base, is_temp in (split_temper_flag(comp) for comp in components)
+        ]
+        key = tuple((tr_upper(base), is_temp) for base, is_temp in layers)
         if key in seen_keys:
             continue
         seen_keys.add(key)
@@ -265,8 +272,8 @@ def build_combinations_df(
         row = [structure]
         for idx in range(num_layers):
             if idx < len(layers):
-                base_name, is_tempered = layers[idx]
-                row.extend([apply_label_prefix(base_name, label), "Evet" if is_tempered else "Hayır"])
+                labeled_name, is_tempered = layers[idx]
+                row.extend([labeled_name, "Evet" if is_tempered else "Hayır"])
             else:
                 row.extend(["", ""])
         row.append(product_title)

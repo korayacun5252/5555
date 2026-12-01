@@ -328,6 +328,22 @@ class TestGlassParserAndExport(unittest.TestCase):
                     for cell in row:
                         self.assertNotEqual(cell.data_type, "f", f"Formula cell in {sheet_name}: {cell.value}")
 
+    def test_mixed_labeled_and_unlabeled_inputs_deduplicated(self) -> None:
+        products = [
+            "POLEVA 4 mm FÜME + 4 mm DC",
+            "4 mm FÜME + POLEVA 4 mm DC",
+        ]
+        _, single_df = build_sheets_data(products, label="POLEVA")
+        combos_df = build_combinations_df(products, label="POLEVA")
+
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            ["POLEVA 4 MM FÜME", "POLEVA 4 MM DÜZCAM"],
+        )
+        self.assertEqual(len(combos_df), 1)
+        self.assertEqual(combos_df.iloc[0]["Cam 1"], "POLEVA 4 MM FÜME")
+        self.assertEqual(combos_df.iloc[0]["Cam 2"], "POLEVA 4 MM DÜZCAM")
+
 
 if __name__ == "__main__":
     unittest.main()
