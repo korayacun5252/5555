@@ -1,0 +1,124 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+from openpyxl import load_workbook
+
+import extract
+
+SAMPLE_ROWS = [
+    "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+    "4 mm DC + 4 mm SİYAH BOYALI CAM",
+    "4 mm SİYAH BOYALI CAM + 4 mm SİYAH BOYALI CAM",
+]
+
+
+class TestGlassStockExtractor(unittest.TestCase):
+    def test_normalize_glass_component(self) -> None:
+        self.assertEqual(
+            extract.normalize_glass_component("  4 mm   dc  "),
+            "4 MM DÜZCAM",
+        )
+        self.assertEqual(
+            extract.normalize_glass_component("4mm siyah boyalı cam"),
+            "4 MM SİYAH BOYALI CAM",
+        )
+        self.assertEqual(
+            extract.normalize_glass_component("4 mm FÜME"),
+            "4 MM FÜME",
+        )
+        self.assertEqual(
+            extract.normalize_glass_component("6 mm d.c. tmp"),
+            "6 MM DÜZCAM TEMPERLİ",
+        )
+
+    def test_split_and_deduplicate_sample_rows(self) -> None:
+        finished_df, unique_df = extract.process_products(SAMPLE_ROWS)
+
+        self.assertEqual(list(finished_df.columns), ["Cam 1", "Cam 2", "Tam Ad"])
+        self.assertEqual(len(finished_df), 3)
+
+        self.assertEqual(
+            finished_df[["Cam 1", "Cam 2"]].to_dict(orient="records"),
+            [
+                {"Cam 1": "4 MM FÜME", "Cam 2": "4 MM SİYAH BOYALI CAM"},
+                {"Cam 1": "4 MM DÜZCAM", "Cam 2": "4 MM SİYAH BOYALI CAM"},
+                {"Cam 1": "4 MM SİYAH BOYALI CAM", "Cam 2": "4 MM SİYAH BOYALI CAM"},
+            ],
+        )
+
+        self.assertEqual(
+            unique_df["Cam Adı"].tolist(),
+            [
+                "4 MM FÜME",
+                "4 MM SİYAH BOYALI CAM",
+                "4 MM DÜZCAM",
+            ],
+        )
+
+    def test_parse_llm_json_response(self) -> None:
+        raw_plain = '["4 mm FÜME + 4 mm SİYAH BOYALI CAM", "4 mm DC + 4 mm SİYAH BOYALI CAM"]'
+        self.assertEqual(len(extract.parse_llm_json_response(raw_plain)), 2)
+
+        raw_fenced = '```json\n["4 mm DC + 4 mm FÜME"]\n```'
+        self.assertEqual(
+            extract.parse_llm_json_response(raw_fenced),
+            ["4 mm DC + 4 mm FÜME"],
+        )
+
+        raw_wrapped = '{"rows": ["4 mm FÜME + 4 mm DC"]}'
+        self.assertEqual(
+            extract.parse_llm_json_response(raw_wrapped),
+            ["4 mm FÜME + 4 mm DC"],
+        )
+
+    def test_export_to_excel_and_cli_with_mocked_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "cikti.xlsx"
+            img1 = Path(tmpdir) / "foto1.png"
+            img2 = Path(tmpdir) / "foto2.png"
+            img1.write_bytes(b"fake-image-1")
+            img2.write_bytes(b"fake-image-2")
+
+            side_effects = [
+                SAMPLE_ROWS[:2],
+                SAMPLE_ROWS[2:],
+            ]
+            with (
+                patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=False),
+                patch.object(extract, "extract_with_openai", side_effect=side_effects) as mock_api,
+            ):
+                exit_code = extract.main([str(img1), str(img2), "-o", str(out_path)])
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(mock_api.call_count, 2)
+            self.assertTrue(out_path.is_file())
+
+            wb = load_workbook(out_path)
+            self.assertEqual(wb.sheetnames, ["Bitmiş Ürünler", "Tek Camlar"])
+
+            finished_sheet = pd.read_excel(out_path, sheet_name="Bitmiş Ürünler")
+            unique_sheet = pd.read_excel(out_path, sheet_name="Tek Camlar")
+
+            self.assertEqual(list(finished_sheet.columns), ["Cam 1", "Cam 2", "Tam Ad"])
+            self.assertEqual(len(finished_sheet), 3)
+            self.assertEqual(finished_sheet.loc[1, "Cam 1"], "4 MM DÜZCAM")
+            self.assertEqual(
+                unique_sheet["Cam Adı"].tolist(),
+                [
+                    "4 MM FÜME",
+                    "4 MM SİYAH BOYALI CAM",
+                    "4 MM DÜZCAM",
+                ],
+            )
+
+    def test_no_full_name_option(self) -> None:
+        finished_df, _ = extract.process_products(SAMPLE_ROWS, include_full_name=False)
+        self.assertEqual(list(finished_df.columns), ["Cam 1", "Cam 2"])
+
+
+if __name__ == "__main__":
+    unittest.main()
