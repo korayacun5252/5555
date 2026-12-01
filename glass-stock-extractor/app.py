@@ -275,7 +275,20 @@ class GlassStockApp:
         if not folder:
             return
 
-        image_paths = collect_images_from_folder(folder)
+        scan_errors: List[str] = []
+
+        def _record_scan_error(exc: OSError) -> None:
+            target = exc.filename or str(folder)
+            scan_errors.append(f"{target}: {exc.strerror or exc}")
+
+        image_paths = collect_images_from_folder(folder, on_error=_record_scan_error)
+        if scan_errors:
+            messagebox.showwarning(
+                "Erişilemeyen Alt Klasörler",
+                "Bazı alt klasörler okunamadığı için atlandı:\n\n"
+                + "\n".join(scan_errors[:10])
+                + ("\n..." if len(scan_errors) > 10 else ""),
+            )
         if not image_paths:
             messagebox.showinfo(
                 "Fotoğraf Bulunamadı",

@@ -130,6 +130,23 @@ class TestGlassParserAndExport(unittest.TestCase):
                 ["alt1/derin/foto2.jpeg", "alt1/foto1.JPG", "root.png"],
             )
 
+    def test_collect_images_reports_scan_errors_via_callback(self) -> None:
+        from unittest.mock import patch
+
+        errors: list[OSError] = []
+
+        def fake_walk(_root, onerror=None):
+            if onerror is not None:
+                onerror(PermissionError(13, "Permission denied", "/restricted"))
+            return []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch("excel_export.os.walk", side_effect=fake_walk):
+                found = collect_images_from_folder(tmpdir, on_error=errors.append)
+            self.assertEqual(found, [])
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(errors[0].filename, "/restricted")
+
     def test_export_to_excel_creates_two_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
