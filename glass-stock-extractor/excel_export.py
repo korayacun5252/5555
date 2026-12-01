@@ -24,14 +24,14 @@ _PRODUCT_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Satır sonunda kalabilecek stok kodu (örn. LAMAKS.901232, STK-12345)
+# Satır sonunda kalabilecek stok kodu (örn. LAMAKS.901232, STK-12345) veya tablo dikey çizgisi
 _TRAILING_STOCK_CODE_RE = re.compile(
-    r"\s+(?:[A-ZÇĞİÖŞÜ]{2,}[._-]\d[\w.-]*|[\|\[\]\(\)].*)$",
+    r"\s+(?:[A-ZÇĞİÖŞÜ]{2,}[._-]\d[\w.-]*|\|.*)$",
     re.IGNORECASE,
 )
 
-# OCR gürültüsü olabilecek baştaki/sondaki noktalama karakterleri
-_EDGE_NOISE_RE = re.compile(r"^[\s\|\[\]\(\)\.,:;•»>?-]+|[\s\|\[\]\(\)\.,:;•»>?-]+$")
+# OCR gürültüsü olabilecek baştaki/sondaki noktalama karakterleri (parantezli cam adlarını korur)
+_EDGE_NOISE_RE = re.compile(r"^[\s\|\[\(\.,:;•»>?-]+|[\s\|\.,:;•»>?-]+$")
 
 # Kalınlık ve mm birimi arasındaki boşluğu standartlaştırır (örn. 4mm -> 4 MM)
 _THICKNESS_MM_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*MM\b")

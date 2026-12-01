@@ -83,6 +83,20 @@ class TestGlassParserAndExport(unittest.TestCase):
             ],
         )
 
+    def test_extract_preserves_parentheses_in_glass_names(self) -> None:
+        sample_ocr = """
+        075 4 mm FÜME (TEMPERLİ) + 4 mm SİYAH BOYALI CAM LAMAKS.901250
+        076 4 mm DC + 4 mm SİYAH BOYALI CAM (MAT) LAMAKS.901251
+        """
+        extracted = extract_products_from_text(sample_ocr)
+        self.assertEqual(
+            extracted,
+            [
+                "4 mm FÜME (TEMPERLİ) + 4 mm SİYAH BOYALI CAM",
+                "4 mm DC + 4 mm SİYAH BOYALI CAM (MAT)",
+            ],
+        )
+
     def test_export_to_excel_creates_two_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
