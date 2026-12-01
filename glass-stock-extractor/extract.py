@@ -353,9 +353,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def validate_output_path(image_paths: Sequence[str | Path], output_path: str | Path) -> None:
+    """Ensure the Excel output path does not overwrite any input image."""
+    resolved_output = Path(output_path).resolve()
+    for image_path in image_paths:
+        if Path(image_path).resolve() == resolved_output:
+            raise ValueError(
+                f"Çıktı dosyası bir giriş görüntüsünün üzerine yazılamaz: {output_path}"
+            )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    validate_output_path(args.images, args.output)
 
     product_names = extract_from_images(
         args.images,

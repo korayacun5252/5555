@@ -169,6 +169,17 @@ class TestGlassStockExtractor(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     extract.extract_with_anthropic(img_path)
 
+    def test_output_cannot_overwrite_input_image(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_path = Path(tmpdir) / "foto1.png"
+            original_bytes = b"original-screenshot-bytes"
+            img_path.write_bytes(original_bytes)
+
+            with self.assertRaises(ValueError):
+                extract.main([str(img_path), "-o", str(img_path)])
+
+            self.assertEqual(img_path.read_bytes(), original_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()
