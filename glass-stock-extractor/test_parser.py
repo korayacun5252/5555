@@ -1,0 +1,126 @@
+"""OCR bağımsız ayrıştırma, normalizasyon ve Excel aktarım birim testleri."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import openpyxl
+
+from excel_export import (
+    build_sheets_data,
+    export_to_excel,
+    extract_products_from_text,
+    normalize_component,
+    parse_product,
+    tr_upper,
+)
+
+
+class TestGlassParserAndExport(unittest.TestCase):
+    def test_dc_to_duzcam_parsing(self) -> None:
+        parts = parse_product("4 mm DC + 4 mm SİYAH BOYALI CAM")
+        self.assertEqual(parts, ["4 MM DÜZCAM", "4 MM SİYAH BOYALI CAM"])
+
+    def test_turkish_uppercase_and_whitespace_normalization(self) -> None:
+        self.assertEqual(tr_upper("siyah boyalı cam"), "SİYAH BOYALI CAM")
+        self.assertEqual(normalize_component("  4mm   dc  "), "4 MM DÜZCAM")
+        self.assertEqual(
+            normalize_component("  4 mm   siyah   boyalı  cam "),
+            "4 MM SİYAH BOYALI CAM",
+        )
+
+    def test_dc_word_boundary_safety(self) -> None:
+        self.assertEqual(normalize_component("4 mm ADCA CAM"), "4 MM ADCA CAM")
+        self.assertEqual(normalize_component("6 mm dc"), "6 MM DÜZCAM")
+
+    def test_deduplication_in_tek_camlar(self) -> None:
+        products = [
+            "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+            "4 mm DC + 4 mm SİYAH BOYALI CAM",
+            "4 mm SİYAH BOYALI CAM + 4 mm SİYAH BOYALI CAM",
+        ]
+        finished_df, single_df = build_sheets_data(products)
+
+        self.assertEqual(list(finished_df.columns), ["Cam 1", "Cam 2"])
+        self.assertEqual(len(finished_df), 3)
+        self.assertEqual(finished_df.iloc[0].tolist(), ["4 MM FÜME", "4 MM SİYAH BOYALI CAM"])
+        self.assertEqual(finished_df.iloc[1].tolist(), ["4 MM DÜZCAM", "4 MM SİYAH BOYALI CAM"])
+        self.assertEqual(
+            finished_df.iloc[2].tolist(),
+            ["4 MM SİYAH BOYALI CAM", "4 MM SİYAH BOYALI CAM"],
+        )
+
+        # Tek Camlar yalnızca 3 tekil bileşen içermeli (tekrarlar tekilleştirilmeli)
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            [
+                "4 MM FÜME",
+                "4 MM SİYAH BOYALI CAM",
+                "4 MM DÜZCAM",
+            ],
+        )
+
+    def test_extract_products_from_ocr_text(self) -> None:
+        sample_ocr = """
+        1 - ANA ÜRÜN GRUBU
+        01 TEK CAM
+        02 ISI CAM İKİLİ
+        4 - ÜRÜN / STOK / MAL
+        072 4 mm FÜME * 4 mm SİYAH BOYALI CAM LAMAKS.901232
+        073 4 mm DC + 4 mm SİYAH BOYALI CAM LAMAKS.901240
+        074 4 mm SİYAH BOYALI CAM * 4 mm SİYAH BOYALI CAM LAMAKS.901241
+        15 YERLİ BOYALI CAMLAR
+        """
+        extracted = extract_products_from_text(sample_ocr)
+        self.assertEqual(
+            extracted,
+            [
+                "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+                "4 mm DC + 4 mm SİYAH BOYALI CAM",
+                "4 mm SİYAH BOYALI CAM + 4 mm SİYAH BOYALI CAM",
+            ],
+        )
+
+    def test_export_to_excel_creates_two_sheets(self) -> None:
+        products = [
+            "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+            "4 mm DC + 4 mm SİYAH BOYALI CAM",
+            "4 mm SİYAH BOYALI CAM + 4 mm SİYAH BOYALI CAM",
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "stok_cikti.xlsx"
+            result_path = export_to_excel(products, out_path)
+            self.assertTrue(result_path.is_file())
+
+            wb = openpyxl.load_workbook(result_path)
+            self.assertEqual(wb.sheetnames, ["Bitmiş Ürünler", "Tek Camlar"])
+
+            ws_finished = wb["Bitmiş Ürünler"]
+            finished_rows = list(ws_finished.iter_rows(values_only=True))
+            self.assertEqual(
+                finished_rows,
+                [
+                    ("Cam 1", "Cam 2"),
+                    ("4 MM FÜME", "4 MM SİYAH BOYALI CAM"),
+                    ("4 MM DÜZCAM", "4 MM SİYAH BOYALI CAM"),
+                    ("4 MM SİYAH BOYALI CAM", "4 MM SİYAH BOYALI CAM"),
+                ],
+            )
+
+            ws_single = wb["Tek Camlar"]
+            single_rows = list(ws_single.iter_rows(values_only=True))
+            self.assertEqual(
+                single_rows,
+                [
+                    ("Tek Cam",),
+                    ("4 MM FÜME",),
+                    ("4 MM SİYAH BOYALI CAM",),
+                    ("4 MM DÜZCAM",),
+                ],
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

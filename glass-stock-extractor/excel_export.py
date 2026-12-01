@@ -1,0 +1,165 @@
+"""Cam stok ürün ayrıştırma, normalizasyon ve iki sayfalı Excel aktarım modülü."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Iterable, List, Sequence, Tuple
+
+import pandas as pd
+from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+_TR_UPPER_MAP = str.maketrans({"i": "İ", "ı": "I"})
+
+# Stok satırlarını yakalayan regex:
+# Örn: "4 mm FÜME + 4 mm SİYAH BOYALI CAM" (OCR '+' yerine '*' okuyabilir)
+_PRODUCT_LINE_RE = re.compile(
+    r"(?P<product>"
+    r"\d+(?:[.,]\d+)?\s*mm\b[^+\*\r\n]+"
+    r"(?:\s*[+\*]\s*\d+(?:[.,]\d+)?\s*mm\b[^+\*\r\n]+)+"
+    r")",
+    re.IGNORECASE,
+)
+
+# Satır sonunda kalabilecek stok kodu (örn. LAMAKS.901232, STK-12345)
+_TRAILING_STOCK_CODE_RE = re.compile(
+    r"\s+(?:[A-ZÇĞİÖŞÜ]{2,}[._-]\d[\w.-]*|[\|\[\]\(\)].*)$",
+    re.IGNORECASE,
+)
+
+# OCR gürültüsü olabilecek baştaki/sondaki noktalama karakterleri
+_EDGE_NOISE_RE = re.compile(r"^[\s\|\[\]\(\)\.,:;•»>?-]+|[\s\|\[\]\(\)\.,:;•»>?-]+$")
+
+# Kalınlık ve mm birimi arasındaki boşluğu standartlaştırır (örn. 4mm -> 4 MM)
+_THICKNESS_MM_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*MM\b")
+
+# Tek başına duran DC kısaltması (kelime içi geçmelere dokunmaz)
+_DC_TOKEN_RE = re.compile(r"\bDC\b")
+
+
+def tr_upper(text: str) -> str:
+    """Türkçe kurallarına uygun büyük harfe çevirme (i -> İ, ı -> I)."""
+    return text.translate(_TR_UPPER_MAP).upper()
+
+
+def normalize_component(component: str) -> str:
+    """Tek bir cam bileşenini normalize eder.
+
+    - Baş/son boşlukları temizler ve fazla boşlukları tek boşluğa indirger.
+    - Türkçe uyumlu büyük harfe çevirir.
+    - Kalınlık birimini ``X MM`` biçiminde standartlaştırır.
+    - Tek başına geçen ``DC`` kısaltmasını ``DÜZCAM`` olarak dönüştürür.
+    """
+    cleaned = " ".join(component.strip().split())
+    if not cleaned:
+        return ""
+    upper = tr_upper(cleaned)
+    upper = _THICKNESS_MM_RE.sub(r"\1 MM", upper)
+    upper = _DC_TOKEN_RE.sub("DÜZCAM", upper)
+    return " ".join(upper.split())
+
+
+def parse_product(product_name: str) -> List[str]:
+    """Birleşik ürün adını '+' işaretinden bölerek normalize edilmiş bileşenleri döndürür."""
+    if not product_name or not product_name.strip():
+        return []
+    parts = [normalize_component(part) for part in product_name.split("+")]
+    return [part for part in parts if part]
+
+
+def _clean_extracted_match(raw_match: str) -> str:
+    """Regex eşleşmesindeki stok kodlarını ve OCR ayırıcı hatalarını temizler."""
+    text = _TRAILING_STOCK_CODE_RE.sub("", raw_match).strip()
+    text = _EDGE_NOISE_RE.sub("", text).strip()
+    # OCR'ın '+' yerine '*' okuduğu ayırıcıları '+' olarak düzelt
+    text = re.sub(r"\s*[+\*]\s*(?=\d+(?:[.,]\d+)?\s*mm\b)", " + ", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
+def extract_products_from_text(ocr_text: str) -> List[str]:
+    """OCR çıktısından 'X mm ... + Y mm ...' kalıbındaki ürün adlarını ayıklar."""
+    extracted: List[str] = []
+    if not ocr_text:
+        return extracted
+
+    for line in ocr_text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        match = _PRODUCT_LINE_RE.search(line)
+        if not match:
+            continue
+        cleaned = _clean_extracted_match(match.group("product"))
+        if "+" in cleaned:
+            extracted.append(cleaned)
+    return extracted
+
+
+def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Ürün listesinden 'Bitmiş Ürünler' ve 'Tek Camlar' DataFrame'lerini üretir.
+
+    Returns:
+        (finished_df, single_df):
+            - finished_df: ``Cam 1``, ``Cam 2`` (gerekirse ``Cam 3``, ...) sütunları.
+            - single_df: ``Tek Cam`` sütununda tüm bileşenlerin tekilleştirilmiş listesi.
+    """
+    parsed_rows: List[List[str]] = []
+    unique_singles: List[str] = []
+    seen_singles: set[str] = set()
+
+    for product in products:
+        components = parse_product(product)
+        if not components:
+            continue
+        parsed_rows.append(components)
+        for comp in components:
+            if comp not in seen_singles:
+                seen_singles.add(comp)
+                unique_singles.append(comp)
+
+    max_cols = max((len(row) for row in parsed_rows), default=2)
+    num_cols = max(2, max_cols)
+    col_names = [f"Cam {i}" for i in range(1, num_cols + 1)]
+
+    padded_rows = [row + [""] * (num_cols - len(row)) for row in parsed_rows]
+    finished_df = pd.DataFrame(padded_rows, columns=col_names)
+    single_df = pd.DataFrame({"Tek Cam": unique_singles})
+    return finished_df, single_df
+
+
+def _style_worksheet(ws) -> None:
+    """Excel çalışma sayfasına başlık stili, dondurma ve sütun genişliği uygular."""
+    header_font = Font(bold=True, color="1F2937")
+    header_fill = PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid")
+
+    for cell in ws[1]:
+        cell.font = header_font
+        cell.fill = header_fill
+
+    ws.freeze_panes = "A2"
+
+    for col_idx, column_cells in enumerate(ws.columns, start=1):
+        max_len = max((len(str(cell.value or "")) for cell in column_cells), default=10)
+        ws.column_dimensions[get_column_letter(col_idx)].width = max(max_len + 4, 16)
+
+
+def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
+    """Ürün listesini iki sayfalı (.xlsx) Excel dosyasına aktarır.
+
+    Sayfalar:
+        - ``Bitmiş Ürünler``: Cam 1, Cam 2 (, ...) sütunları halinde birleşik ürünler.
+        - ``Tek Camlar``: Tüm tekil cam bileşenlerinin tekrarsız listesi.
+    """
+    product_list = list(products)
+    finished_df, single_df = build_sheets_data(product_list)
+    dest = Path(output_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    with pd.ExcelWriter(dest, engine="openpyxl") as writer:
+        finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
+        single_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
+        _style_worksheet(writer.sheets["Bitmiş Ürünler"])
+        _style_worksheet(writer.sheets["Tek Camlar"])
+
+    return dest

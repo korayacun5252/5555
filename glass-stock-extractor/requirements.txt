@@ -1,0 +1,5 @@
+pytesseract
+Pillow
+opencv-python
+pandas
+openpyxl
