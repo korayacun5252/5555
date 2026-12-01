@@ -64,8 +64,18 @@ _DC_TOKEN_RE = re.compile(r"\bDC\b")
 _TEMPER_TOKEN_RE = re.compile(r"\bTEMPER(?:Lİ|LI)?\b")
 
 
+# Ürün katmanlarını ayıran '+' (4+4 gibi lamine kalınlık gösterimini bölmez)
+_PRODUCT_SPLIT_RE = re.compile(r"\s+\+\s+|(?<!\d)\+|\+(?!\d)")
+
+# Lamine kalınlık (4+4) veya tekil kalınlık (4 MM) tespiti
+_LAMINATED_THICKNESS_RE = re.compile(r"\b(\d+(?:[.,]\d+)?\+\d+(?:[.,]\d+)?)\b")
+
+
 def extract_thickness_mm(component: str) -> str:
-    """Cam bileşeninden kalınlık değerini (mm) ayıklar (örn. '4 MM FÜME' -> '4')."""
+    """Cam bileşeninden kalınlık değerini (mm) ayıklar (örn. '4 MM FÜME' -> '4', '4+4 LAMİNE' -> '4+4')."""
+    lam_match = _LAMINATED_THICKNESS_RE.search(component)
+    if lam_match:
+        return lam_match.group(1).replace(",", ".")
     match = _THICKNESS_MM_RE.search(component)
     return match.group(1).replace(",", ".") if match else ""
 
@@ -123,7 +133,7 @@ def parse_product(product_name: str) -> List[str]:
     """Birleşik ürün adını '+' işaretinden bölerek normalize edilmiş bileşenleri döndürür."""
     if not product_name or not product_name.strip():
         return []
-    parts = [normalize_component(part) for part in product_name.split("+")]
+    parts = [normalize_component(part) for part in _PRODUCT_SPLIT_RE.split(product_name)]
     return [part for part in parts if part]
 
 

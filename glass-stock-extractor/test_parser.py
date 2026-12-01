@@ -188,6 +188,15 @@ class TestGlassParserAndExport(unittest.TestCase):
             ],
         )
 
+    def test_laminated_glass_thickness_not_split_as_layer(self) -> None:
+        parts = parse_product("4+4 LAMİNE CAM + 4 mm DC")
+        self.assertEqual(parts, ["4+4 LAMİNE CAM", "4 MM DÜZCAM"])
+        combos_df = build_combinations_df(["4+4 LAMİNE CAM + 4 mm DC"])
+        self.assertEqual(len(combos_df), 1)
+        self.assertEqual(combos_df.iloc[0]["Ürün Yapısı"], "Isıcam İkili")
+        self.assertEqual(combos_df.iloc[0]["Cam 1"], "4+4 LAMİNE CAM")
+        self.assertEqual(combos_df.iloc[0]["Cam 2"], "4 MM DÜZCAM")
+
     def test_export_to_excel_creates_three_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
