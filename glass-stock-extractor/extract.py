@@ -236,8 +236,9 @@ def extract_with_openai(image_path: str | Path, model: str = DEFAULT_OPENAI_MODE
             }
         ],
     )
-    content = response.choices[0].message.content or "[]"
-    return parse_llm_json_response(content)
+    if not response.choices or not response.choices[0].message.content or not response.choices[0].message.content.strip():
+        raise RuntimeError(f"OpenAI modeli görüntü için boş yanıt döndürdü: {image_path}")
+    return parse_llm_json_response(response.choices[0].message.content)
 
 
 def extract_with_anthropic(
@@ -274,7 +275,10 @@ def extract_with_anthropic(
         ],
     )
     text_parts = [block.text for block in response.content if getattr(block, "type", None) == "text"]
-    return parse_llm_json_response("\n".join(text_parts) or "[]")
+    combined = "\n".join(text_parts).strip()
+    if not combined:
+        raise RuntimeError(f"Anthropic modeli görüntü için boş yanıt döndürdü: {image_path}")
+    return parse_llm_json_response(combined)
 
 
 def resolve_provider(provider: str) -> str:

@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -140,6 +140,34 @@ class TestGlassStockExtractor(unittest.TestCase):
             self.assertEqual(media_type, "image/jpeg")
             with Image.open(io.BytesIO(base64.b64decode(b64))) as decoded:
                 self.assertEqual(decoded.size, (20, 40))
+
+    def test_empty_model_response_raises_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_path = Path(tmpdir) / "screen.png"
+            Image.new("RGB", (10, 10), color="white").save(img_path, format="PNG")
+
+            fake_response = MagicMock()
+            fake_response.choices = [MagicMock(message=MagicMock(content=None))]
+            fake_client = MagicMock()
+            fake_client.chat.completions.create.return_value = fake_response
+
+            with (
+                patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=False),
+                patch("openai.OpenAI", return_value=fake_client),
+            ):
+                with self.assertRaises(RuntimeError):
+                    extract.extract_with_openai(img_path)
+
+            fake_anthropic_resp = MagicMock(content=[])
+            fake_anthropic_client = MagicMock()
+            fake_anthropic_client.messages.create.return_value = fake_anthropic_resp
+
+            with (
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}, clear=False),
+                patch("anthropic.Anthropic", return_value=fake_anthropic_client),
+            ):
+                with self.assertRaises(RuntimeError):
+                    extract.extract_with_anthropic(img_path)
 
 
 if __name__ == "__main__":
