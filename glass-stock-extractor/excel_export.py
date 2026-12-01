@@ -14,6 +14,22 @@ from openpyxl.utils import get_column_letter
 
 _TR_UPPER_MAP = str.maketrans({"i": "İ", "ı": "I"})
 
+SUPPORTED_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"})
+
+
+def collect_images_from_folder(folder_path: str | Path) -> List[Path]:
+    """Seçilen klasör ve tüm alt klasörlerindeki desteklenen fotoğraf dosyalarını döndürür."""
+    root = Path(folder_path)
+    if not root.is_dir():
+        return []
+    images = [
+        path
+        for path in root.rglob("*")
+        if path.is_file() and path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS
+    ]
+    images.sort(key=lambda p: str(p.relative_to(root)).lower())
+    return images
+
 # Stok satırlarını yakalayan regex:
 # Örn: "4 mm FÜME + 4 mm SİYAH BOYALI CAM" (OCR '+' yerine '*' okuyabilir)
 _PRODUCT_LINE_RE = re.compile(

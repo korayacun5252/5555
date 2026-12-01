@@ -17,6 +17,7 @@ from PIL import Image, ImageEnhance
 
 from excel_export import (
     build_sheets_data,
+    collect_images_from_folder,
     export_to_excel,
     extract_products_from_text,
     parse_product,
@@ -116,10 +117,17 @@ class GlassStockApp:
 
         self.btn_select = ttk.Button(
             toolbar,
-            text="Fotoğraf Seç",
+            text="Fotoğraf Seç (Toplu)",
             command=self._on_select_images,
         )
         self.btn_select.pack(side=tk.LEFT, padx=(0, 6))
+
+        self.btn_select_folder = ttk.Button(
+            toolbar,
+            text="Klasör Seç",
+            command=self._on_select_folder,
+        )
+        self.btn_select_folder.pack(side=tk.LEFT, padx=(0, 6))
 
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
 
@@ -206,6 +214,7 @@ class GlassStockApp:
         state = tk.DISABLED if busy else tk.NORMAL
         for btn in (
             self.btn_select,
+            self.btn_select_folder,
             self.btn_add,
             self.btn_edit,
             self.btn_delete,
@@ -243,7 +252,7 @@ class GlassStockApp:
             return
 
         file_paths = filedialog.askopenfilenames(
-            title="Stok Ekran Görüntüsü Seç",
+            title="Stok Ekran Görüntülerini Seç (Ctrl/Shift ile toplu seçim)",
             filetypes=[
                 ("Resim Dosyaları", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff"),
                 ("PNG Dosyaları", "*.png"),
@@ -254,12 +263,37 @@ class GlassStockApp:
         if not file_paths:
             return
 
+        self._start_ocr_batch(list(file_paths))
+
+    def _on_select_folder(self) -> None:
+        if self._is_processing:
+            return
+
+        folder = filedialog.askdirectory(
+            title="Fotoğrafları İçeren Klasörü Seç (Alt Klasörler Dahil)",
+        )
+        if not folder:
+            return
+
+        image_paths = collect_images_from_folder(folder)
+        if not image_paths:
+            messagebox.showinfo(
+                "Fotoğraf Bulunamadı",
+                "Seçilen klasörde ve alt klasörlerinde desteklenen fotoğraf dosyası "
+                "(PNG, JPG, BMP, TIFF) bulunamadı.",
+            )
+            self._update_status("Seçilen klasörde fotoğraf bulunamadı.")
+            return
+
+        self._start_ocr_batch([str(p) for p in image_paths])
+
+    def _start_ocr_batch(self, file_paths: List[str]) -> None:
         self._set_busy(True)
         self._update_status(f"{len(file_paths)} fotoğraf OCR ile okunuyor...")
 
         worker = threading.Thread(
             target=self._ocr_worker,
-            args=(list(file_paths),),
+            args=(file_paths,),
             daemon=True,
         )
         worker.start()

@@ -10,6 +10,7 @@ import openpyxl
 
 from excel_export import (
     build_sheets_data,
+    collect_images_from_folder,
     export_to_excel,
     extract_products_from_text,
     normalize_component,
@@ -109,6 +110,25 @@ class TestGlassParserAndExport(unittest.TestCase):
             single_df["Tek Cam"].tolist(),
             ["4 MM DÜZCAM", "4 MM FÜME", "4 MM SİYAH BOYALI CAM"],
         )
+
+    def test_collect_images_from_folder_recursive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "root.png").write_bytes(b"fake")
+            (root / "ignore.txt").write_text("not an image", encoding="utf-8")
+            sub1 = root / "alt1"
+            sub2 = sub1 / "derin"
+            sub2.mkdir(parents=True)
+            (sub1 / "foto1.JPG").write_bytes(b"fake")
+            (sub2 / "foto2.jpeg").write_bytes(b"fake")
+            (sub2 / "rapor.xlsx").write_bytes(b"fake")
+
+            found = collect_images_from_folder(root)
+            rel_names = [str(p.relative_to(root)).replace("\\", "/") for p in found]
+            self.assertEqual(
+                rel_names,
+                ["alt1/derin/foto2.jpeg", "alt1/foto1.JPG", "root.png"],
+            )
 
     def test_export_to_excel_creates_two_sheets(self) -> None:
         products = [

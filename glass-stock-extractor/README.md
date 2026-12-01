@@ -4,7 +4,7 @@ Stok ekran görüntülerindeki **4 - ÜRÜN / STOK / MAL** tablosundan çift cam
 
 ## Özellikler
 
-- **Çoklu Fotoğraf Desteği:** Bir veya birden fazla PNG / JPG ekran görüntüsünü tek seferde okur.
+- **Çoklu Fotoğraf ve Klasör Desteği:** Bir veya birden fazla PNG / JPG ekran görüntüsünü toplu olarak seçebilir ya da **Klasör Seç** ile alt klasörlerdeki tüm fotoğrafları tek seferde tarayabilirsiniz.
 - **Görüntü Ön İşleme:** Küçük tablo yazılarını daha doğru okumak için gri tonlama, 2× büyütme (OpenCV) ve kontrast artırma (Pillow) uygular.
 - **Akıllı Ayıklama ve Normalizasyon:**
   - `X mm ... + Y mm ...` kalıbındaki stok satırlarını regex ile ayıklar.
