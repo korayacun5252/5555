@@ -198,6 +198,9 @@ class TestGlassParserAndExport(unittest.TestCase):
         self.assertEqual(combos_df.iloc[0]["Cam 1"], "4+4 LAMİNE CAM")
         self.assertEqual(combos_df.iloc[0]["Cam 2"], "4 MM DÜZCAM")
 
+        _, single_df = build_sheets_data(["4+4+4 LAMİNE CAM + 4 mm DC"])
+        self.assertEqual(single_df.iloc[0]["Kalınlık (mm)"], "4+4+4")
+
     def test_export_to_excel_creates_three_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",

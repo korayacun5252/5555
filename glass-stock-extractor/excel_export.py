@@ -67,8 +67,8 @@ _TEMPER_TOKEN_RE = re.compile(r"\bTEMPER(?:Lİ|LI)?\b")
 # Ürün katmanlarını ayıran '+' (4+4 gibi lamine kalınlık gösterimini bölmez)
 _PRODUCT_SPLIT_RE = re.compile(r"\s+\+\s+|(?<!\d)\+|\+(?!\d)")
 
-# Lamine kalınlık (4+4) veya tekil kalınlık (4 MM) tespiti
-_LAMINATED_THICKNESS_RE = re.compile(r"\b(\d+(?:[.,]\d+)?\+\d+(?:[.,]\d+)?)\b")
+# Lamine kalınlık (4+4, 4+4+4 vb.) tespiti
+_LAMINATED_THICKNESS_RE = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?(?:\+\d{1,2}(?:[.,]\d+)?)+)\b")
 
 
 def extract_thickness_mm(component: str) -> str:
