@@ -11,9 +11,10 @@ Stok ekran görüntülerindeki **4 - ÜRÜN / STOK / MAL** tablosundan çift cam
   - Baş/son boşlukları temizler, Türkçe uyumlu büyük harfe çevirir (`i → İ`, `ı → I`).
   - `DC` kısaltmasını otomatik olarak `DÜZCAM` olarak dönüştürür.
 - **Düzenlenebilir Tablo:** OCR hatalarını düzeltmek için satırlara çift tıklayarak düzenleme, yeni satır ekleme ve silme yapılabilir.
-- **İki Sayfalı Excel Çıktısı:**
+- **Üç Sayfalı Excel Çıktısı (GlassTR Uyumlu):**
   - **`Bitmiş Ürünler`:** `Cam 1` ve `Cam 2` sütunları halinde birleşik ürünler.
-  - **`Tek Camlar`:** Tüm cam bileşenlerinin tekrarsız (tekilleştirilmiş) tek sütun listesi.
+  - **`Tek Camlar`:** GlassTR **Camlar** (`/glasses`) bölümüne sırasıyla eklenecek tekrarsız tek cam listesi (`Tek Cam`, `Kalınlık (mm)`, `GlassTR Cam Tipi`).
+  - **`Cam Kombinasyonları`:** GlassTR **Ürün katalog** (`/igu-catalog`) bölümüne eklenecek tekrarsız kombinasyon listesi (`Ürün Yapısı`, `Cam 1`, `Cam 1 Temper`, `Cam 2`, `Cam 2 Temper`, `Ürün Adı`).
 
 ---
 

@@ -60,6 +60,42 @@ _THICKNESS_MM_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*MM\b")
 # Tek başına duran DC kısaltması (kelime içi geçmelere dokunmaz)
 _DC_TOKEN_RE = re.compile(r"\bDC\b")
 
+# Temperli cam tespiti (GlassTR Ürün Katalog 'Temper' kutucuğu için)
+_TEMPER_TOKEN_RE = re.compile(r"\bTEMPER(?:Lİ|LI)?\b")
+
+
+def extract_thickness_mm(component: str) -> str:
+    """Cam bileşeninden kalınlık değerini (mm) ayıklar (örn. '4 MM FÜME' -> '4')."""
+    match = _THICKNESS_MM_RE.search(component)
+    return match.group(1).replace(",", ".") if match else ""
+
+
+def split_temper_flag(component: str) -> Tuple[str, bool]:
+    """Bileşendeki TEMPER / TEMPERLİ ibaresini ayırır -> (temel_cam, temperli_mi)."""
+    if not _TEMPER_TOKEN_RE.search(component):
+        return component, False
+    base = _TEMPER_TOKEN_RE.sub("", component)
+    base = re.sub(r"\(\s*\)", "", base)
+    return " ".join(base.split()), True
+
+
+def infer_glasstr_glass_type(component: str) -> str:
+    """GlassTR 'Camlar -> Yeni cam ürünü' formundaki 6 cam tipinden en uygununu belirler."""
+    upper = tr_upper(component)
+    if any(k in upper for k in ("LAMİNE", "LAMINE")):
+        return "Lamine Cam"
+    if any(k in upper for k in ("REFLEKTE", "TENTESOL")):
+        return "Reflekte Cam"
+    if any(k in upper for k in ("LOW-E", "LOWE", "SOLAR", "KAPLAMALI", "KONFOR", "SİNERJİ", "SINERJI")):
+        return "Kaplamalı Cam"
+    if any(k in upper for k in ("BOYALI", "BUZLU", "DESENLİ", "DESENLI", "AYNA", "SATİNA", "SATINA", "MAT", "DEKORATİF", "DEKORATIF", "JALUZİ", "JALUZI")):
+        return "Diğer"
+    if any(k in upper for k in ("FÜME", "FUME", "BRONZ", "YEŞİL", "YESIL", "MAVİ", "MAVI", "RENKLİ", "RENKLI")):
+        return "Renkli Düzcam"
+    if "DÜZCAM" in upper or "DUZCAM" in upper:
+        return "Düzcam"
+    return "Diğer"
+
 
 def tr_upper(text: str) -> str:
     """Türkçe kurallarına uygun büyük harfe çevirme (i -> İ, ı -> I)."""
@@ -138,9 +174,10 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
         if len(components) >= 2:
             parsed_rows.append(components)
         for comp in components:
-            if comp not in seen_singles:
-                seen_singles.add(comp)
-                unique_singles.append(comp)
+            base_comp, _ = split_temper_flag(comp)
+            if base_comp and base_comp not in seen_singles:
+                seen_singles.add(base_comp)
+                unique_singles.append(base_comp)
 
     max_cols = max((len(row) for row in parsed_rows), default=2)
     num_cols = max(2, max_cols)
@@ -148,8 +185,64 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
 
     padded_rows = [row + [""] * (num_cols - len(row)) for row in parsed_rows]
     finished_df = pd.DataFrame(padded_rows, columns=col_names)
-    single_df = pd.DataFrame({"Tek Cam": unique_singles})
+    single_rows = [
+        {
+            "Tek Cam": comp,
+            "Kalınlık (mm)": extract_thickness_mm(comp),
+            "GlassTR Cam Tipi": infer_glasstr_glass_type(comp),
+        }
+        for comp in unique_singles
+    ]
+    single_df = pd.DataFrame(
+        single_rows,
+        columns=["Tek Cam", "Kalınlık (mm)", "GlassTR Cam Tipi"],
+    )
     return finished_df, single_df
+
+
+def build_combinations_df(products: Sequence[str]) -> pd.DataFrame:
+    """GlassTR 'Ürün katalog -> Yeni ürün ekle' yapısına uyumlu 'Cam Kombinasyonları' tablosu üretir.
+
+    - Yalnızca 2 veya daha fazla cam içeren birleşik ürünleri alır ve birebir tekrarları tekilleştirir.
+    - Her katman için temel cam adını ve Temper ('Evet' / 'Hayır') bilgisini ayırır.
+    """
+    parsed_combos: List[Tuple[List[Tuple[str, bool]], str]] = []
+    seen_keys: set[Tuple[Tuple[str, bool], ...]] = set()
+
+    for product in products:
+        components = parse_product(product)
+        if len(components) < 2:
+            continue
+        layers = [split_temper_flag(comp) for comp in components]
+        key = tuple(layers)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        product_title = " + ".join(components)
+        parsed_combos.append((layers, product_title))
+
+    max_layers = max((len(layers) for layers, _ in parsed_combos), default=2)
+    num_layers = max(2, max_layers)
+
+    columns = ["Ürün Yapısı"]
+    for i in range(1, num_layers + 1):
+        columns.extend([f"Cam {i}", f"Cam {i} Temper"])
+    columns.append("Ürün Adı")
+
+    rows = []
+    for layers, product_title in parsed_combos:
+        structure = "Isıcam İkili" if len(layers) == 2 else "Isıcam Üçlü" if len(layers) == 3 else f"Isıcam ({len(layers)}'lü)"
+        row = [structure]
+        for idx in range(num_layers):
+            if idx < len(layers):
+                base_name, is_tempered = layers[idx]
+                row.extend([base_name, "Evet" if is_tempered else "Hayır"])
+            else:
+                row.extend(["", ""])
+        row.append(product_title)
+        rows.append(row)
+
+    return pd.DataFrame(rows, columns=columns)
 
 
 def _style_worksheet(ws) -> None:
@@ -169,14 +262,16 @@ def _style_worksheet(ws) -> None:
 
 
 def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
-    """Ürün listesini iki sayfalı (.xlsx) Excel dosyasına atomik olarak aktarır.
+    """Ürün listesini üç sayfalı (.xlsx) Excel dosyasına atomik olarak aktarır.
 
     Sayfalar:
         - ``Bitmiş Ürünler``: Cam 1, Cam 2 (, ...) sütunları halinde birleşik ürünler.
-        - ``Tek Camlar``: Tüm tekil cam bileşenlerinin tekrarsız listesi.
+        - ``Tek Camlar``: GlassTR Camlar bölümü için tekilleştirilmiş tek cam listesi.
+        - ``Cam Kombinasyonları``: GlassTR Ürün Katalog için tekilleştirilmiş kombinasyon listesi.
     """
     product_list = list(products)
     finished_df, single_df = build_sheets_data(product_list)
+    combinations_df = build_combinations_df(product_list)
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -191,8 +286,10 @@ def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
         with pd.ExcelWriter(tmp_path, engine="openpyxl") as writer:
             finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
             single_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
+            combinations_df.to_excel(writer, sheet_name="Cam Kombinasyonları", index=False)
             _style_worksheet(writer.sheets["Bitmiş Ürünler"])
             _style_worksheet(writer.sheets["Tek Camlar"])
+            _style_worksheet(writer.sheets["Cam Kombinasyonları"])
         os.replace(tmp_path, dest)
     except Exception:
         tmp_path.unlink(missing_ok=True)

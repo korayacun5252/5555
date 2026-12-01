@@ -16,6 +16,7 @@ import pytesseract
 from PIL import Image, ImageEnhance
 
 from excel_export import (
+    build_combinations_df,
     build_sheets_data,
     collect_images_from_folder,
     export_to_excel,
@@ -485,12 +486,14 @@ class GlassStockApp:
         try:
             dest = export_to_excel(self._products, save_path)
             finished_df, single_df = build_sheets_data(self._products)
+            combinations_df = build_combinations_df(self._products)
             self._update_status(f"Excel kaydedildi: {dest}")
             messagebox.showinfo(
                 "Aktarım Tamamlandı",
                 f"Excel dosyası başarıyla oluşturuldu:\n{dest}\n\n"
                 f"• Bitmiş Ürünler: {len(finished_df)} satır\n"
-                f"• Tek Camlar: {len(single_df)} tekil cam",
+                f"• Tek Camlar (GlassTR Camlar): {len(single_df)} tekil cam\n"
+                f"• Cam Kombinasyonları (GlassTR Ürün Katalog): {len(combinations_df)} kombinasyon",
             )
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Excel Aktarım Hatası", f"Dosya kaydedilemedi:\n{exc}")

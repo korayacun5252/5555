@@ -9,10 +9,12 @@ from pathlib import Path
 import openpyxl
 
 from excel_export import (
+    build_combinations_df,
     build_sheets_data,
     collect_images_from_folder,
     export_to_excel,
     extract_products_from_text,
+    infer_glasstr_glass_type,
     normalize_component,
     parse_product,
     tr_upper,
@@ -147,7 +149,46 @@ class TestGlassParserAndExport(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertEqual(errors[0].filename, "/restricted")
 
-    def test_export_to_excel_creates_two_sheets(self) -> None:
+    def test_combinations_sheet_and_glasstr_mapping(self) -> None:
+        products = [
+            "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+            "4 mm DC + 4 mm SİYAH BOYALI CAM",
+            "4 mm DC + 4 mm SİYAH BOYALI CAM",  # tekrar kombinasyon tekilleştirilmeli
+            "4 mm FÜME TEMPERLİ + 4 mm DC",
+        ]
+        _, single_df = build_sheets_data(products)
+        combos_df = build_combinations_df(products)
+
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            ["4 MM FÜME", "4 MM SİYAH BOYALI CAM", "4 MM DÜZCAM"],
+        )
+        self.assertEqual(
+            single_df["GlassTR Cam Tipi"].tolist(),
+            ["Renkli Düzcam", "Diğer", "Düzcam"],
+        )
+        self.assertEqual(infer_glasstr_glass_type("6 MM LOW-E CAM"), "Kaplamalı Cam")
+        self.assertEqual(infer_glasstr_glass_type("8 MM MAVİ TENTESOL REFLEKTE"), "Reflekte Cam")
+        self.assertEqual(infer_glasstr_glass_type("4+4 LAMİNE CAM"), "Lamine Cam")
+
+        self.assertEqual(len(combos_df), 3)
+        self.assertEqual(
+            list(combos_df.columns),
+            ["Ürün Yapısı", "Cam 1", "Cam 1 Temper", "Cam 2", "Cam 2 Temper", "Ürün Adı"],
+        )
+        self.assertEqual(
+            combos_df.iloc[2].tolist(),
+            [
+                "Isıcam İkili",
+                "4 MM FÜME",
+                "Evet",
+                "4 MM DÜZCAM",
+                "Hayır",
+                "4 MM FÜME TEMPERLİ + 4 MM DÜZCAM",
+            ],
+        )
+
+    def test_export_to_excel_creates_three_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
             "4 mm DC + 4 mm SİYAH BOYALI CAM",
@@ -159,7 +200,10 @@ class TestGlassParserAndExport(unittest.TestCase):
             self.assertTrue(result_path.is_file())
 
             wb = openpyxl.load_workbook(result_path)
-            self.assertEqual(wb.sheetnames, ["Bitmiş Ürünler", "Tek Camlar"])
+            self.assertEqual(
+                wb.sheetnames,
+                ["Bitmiş Ürünler", "Tek Camlar", "Cam Kombinasyonları"],
+            )
 
             ws_finished = wb["Bitmiş Ürünler"]
             finished_rows = list(ws_finished.iter_rows(values_only=True))
@@ -178,10 +222,43 @@ class TestGlassParserAndExport(unittest.TestCase):
             self.assertEqual(
                 single_rows,
                 [
-                    ("Tek Cam",),
-                    ("4 MM FÜME",),
-                    ("4 MM SİYAH BOYALI CAM",),
-                    ("4 MM DÜZCAM",),
+                    ("Tek Cam", "Kalınlık (mm)", "GlassTR Cam Tipi"),
+                    ("4 MM FÜME", "4", "Renkli Düzcam"),
+                    ("4 MM SİYAH BOYALI CAM", "4", "Diğer"),
+                    ("4 MM DÜZCAM", "4", "Düzcam"),
+                ],
+            )
+
+            ws_combos = wb["Cam Kombinasyonları"]
+            combo_rows = list(ws_combos.iter_rows(values_only=True))
+            self.assertEqual(
+                combo_rows,
+                [
+                    ("Ürün Yapısı", "Cam 1", "Cam 1 Temper", "Cam 2", "Cam 2 Temper", "Ürün Adı"),
+                    (
+                        "Isıcam İkili",
+                        "4 MM FÜME",
+                        "Hayır",
+                        "4 MM SİYAH BOYALI CAM",
+                        "Hayır",
+                        "4 MM FÜME + 4 MM SİYAH BOYALI CAM",
+                    ),
+                    (
+                        "Isıcam İkili",
+                        "4 MM DÜZCAM",
+                        "Hayır",
+                        "4 MM SİYAH BOYALI CAM",
+                        "Hayır",
+                        "4 MM DÜZCAM + 4 MM SİYAH BOYALI CAM",
+                    ),
+                    (
+                        "Isıcam İkili",
+                        "4 MM SİYAH BOYALI CAM",
+                        "Hayır",
+                        "4 MM SİYAH BOYALI CAM",
+                        "Hayır",
+                        "4 MM SİYAH BOYALI CAM + 4 MM SİYAH BOYALI CAM",
+                    ),
                 ],
             )
 
