@@ -19,6 +19,12 @@ from excel_export import (
     parse_product,
     tr_upper,
 )
+from glasstr_sync import (
+    EBAT_PRESETS,
+    build_combination_transfer_items,
+    build_single_glass_transfer_items,
+    generate_short_code,
+)
 
 
 class TestGlassParserAndExport(unittest.TestCase):
@@ -358,6 +364,34 @@ class TestGlassParserAndExport(unittest.TestCase):
         # Zaten '4 ' ön ekli girdi tekrarlanmamalı
         _, single_idempotent = build_sheets_data(["4 4 mm FÜME + 6 mm DC"], label="4")
         self.assertEqual(single_idempotent["Tek Cam"].iloc[0], "4 4 MM FÜME")
+
+    def test_glasstr_transfer_items_and_short_code_uniqueness(self) -> None:
+        products = [
+            "4 mm FÜME TEMPERLİ + 4 mm DC",
+            "4 mm FÜME + 6 mm LOW-E",
+        ]
+        singles = build_single_glass_transfer_items(
+            products,
+            label="POLEVA",
+            default_ebat="Jumbo (3210 × 6000 mm)",
+        )
+        self.assertEqual(len(singles), 3)
+        self.assertEqual(singles[0].name, "POLEVA 4 MM FÜME")
+        self.assertEqual(singles[0].glass_type, "Renkli Düzcam")
+        self.assertEqual((singles[0].width_mm, singles[0].height_mm), EBAT_PRESETS["Jumbo (3210 × 6000 mm)"])
+        self.assertEqual(len({item.short_code for item in singles}), 3)
+
+        combos = build_combination_transfer_items(products, label="POLEVA")
+        self.assertEqual(len(combos), 2)
+        self.assertEqual(combos[0].structure, "Isıcam İkili")
+        self.assertEqual(combos[0].layers, [("POLEVA 4 MM FÜME", True), ("POLEVA 4 MM DÜZCAM", False)])
+        self.assertEqual(combos[0].product_title, "POLEVA 4 MM FÜME TEMPERLİ + 4 MM DÜZCAM")
+
+        # Kısa kod çakışma koruması
+        used: set[str] = set()
+        c1 = generate_short_code("4 MM DÜZCAM", used)
+        c2 = generate_short_code("4 MM DÜZCAM", used)
+        self.assertNotEqual(c1, c2)
 
 
 if __name__ == "__main__":

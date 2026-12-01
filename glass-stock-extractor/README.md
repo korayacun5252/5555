@@ -16,6 +16,9 @@ Stok ekran görüntülerindeki **4 - ÜRÜN / STOK / MAL** tablosundan çift cam
   - **`Bitmiş Ürünler`:** `Cam 1` ve `Cam 2` sütunları halinde birleşik ürünler.
   - **`Tek Camlar`:** GlassTR **Camlar** (`/glasses`) bölümüne sırasıyla eklenecek tekrarsız tek cam listesi (`Tek Cam`, `Kalınlık (mm)`, `GlassTR Cam Tipi`).
   - **`Cam Kombinasyonları`:** GlassTR **Ürün katalog** (`/igu-catalog`) bölümüne eklenecek tekrarsız kombinasyon listesi (`Ürün Yapısı`, `Cam 1`, `Cam 1 Temper`, `Cam 2`, `Cam 2 Temper`, `Ürün Adı`).
+- **Doğrudan GlassTR'ye Aktar (`GlassTR'ye Aktar`):**
+  - **Camlar (Tek Camlar)** veya **Ürün Katalogları (Cam Kombinasyonları)** hedefini seçip Chrome üzerinden doğrudan GlassTR hesabınıza kayıt ekler (oturum kalıcı olarak kaydedilir; ayrıca `9222` CDP portu açıksa mevcut Chrome oturumunu kullanır).
+  - **Hızlı Cam Boyutlandırma:** Tek camlar için GlassTR'deki hazır ebat seçeneklerini (`Makine Ebadı (3210 × 2250 mm)`, `Makine Ebadı (3210 × 2500 mm)`, `Jumbo (3210 × 6000 mm)`) veya `Özel ebat` (En × Boy mm) değerlerini tek tıkla tüm camlara ya da seçili camlara ayrı ayrı atayabilirsiniz.
 
 ---
 

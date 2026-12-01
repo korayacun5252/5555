@@ -24,6 +24,17 @@ from excel_export import (
     extract_products_from_text,
     parse_product,
 )
+from glasstr_sync import (
+    DEFAULT_EBAT_PRESET,
+    EBAT_PRESETS,
+    GLASS_TYPES,
+    CombinationTransferItem,
+    GlassTRAutomator,
+    SingleGlassTransferItem,
+    TransferSummary,
+    build_combination_transfer_items,
+    build_single_glass_transfer_items,
+)
 
 
 def configure_tesseract_path() -> Optional[str]:
@@ -154,6 +165,13 @@ class GlassStockApp:
         )
         self.btn_export.pack(side=tk.RIGHT)
 
+        self.btn_glasstr = ttk.Button(
+            toolbar,
+            text="GlassTR'ye Aktar",
+            command=self._on_open_glasstr_transfer,
+        )
+        self.btn_glasstr.pack(side=tk.RIGHT, padx=(0, 6))
+
         # Etiket (Ön Ek) alanı
         label_frame = ttk.Frame(self.root, padding=(12, 0, 12, 6))
         label_frame.pack(fill=tk.X)
@@ -237,6 +255,7 @@ class GlassStockApp:
             self.btn_delete,
             self.btn_clear,
             self.btn_export,
+            self.btn_glasstr,
             self.label_entry,
         ):
             btn.configure(state=state)
@@ -518,6 +537,452 @@ class GlassStockApp:
             )
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Excel Aktarım Hatası", f"Dosya kaydedilemedi:\n{exc}")
+
+    def _on_open_glasstr_transfer(self) -> None:
+        if not self._products:
+            messagebox.showwarning(
+                "Liste Boş",
+                "GlassTR'ye aktarmak için önce fotoğraf/klasör seçin veya satır ekleyin.",
+            )
+            return
+        GlassTRTransferDialog(self.root, self._products, label=self.label_var.get())
+
+
+class GlassTRTransferDialog(tk.Toplevel):
+    """GlassTR Camlar veya Ürün Katalogları bölümüne hızlı boyutlandırmalı doğrudan aktarım penceresi."""
+
+    def __init__(self, parent: tk.Tk, products: Sequence[str], label: str = "") -> None:
+        super().__init__(parent)
+        self.title("GlassTR'ye Aktar")
+        self.geometry("980x660")
+        self.minsize(820, 540)
+        self.transient(parent)
+        self.grab_set()
+
+        self._label = label.strip()
+        self._single_items: List[SingleGlassTransferItem] = build_single_glass_transfer_items(
+            products,
+            label=self._label,
+            default_ebat=DEFAULT_EBAT_PRESET,
+        )
+        self._combo_items: List[CombinationTransferItem] = build_combination_transfer_items(
+            products,
+            label=self._label,
+        )
+        self._stop_event = threading.Event()
+        self._is_running = False
+
+        self.target_var = tk.StringVar(value="glasses")
+        self.ebat_var = tk.StringVar(value=DEFAULT_EBAT_PRESET)
+        self.width_var = tk.StringVar(value="3210")
+        self.height_var = tk.StringVar(value="2250")
+        self.glass_type_var = tk.StringVar(value=GLASS_TYPES[0])
+        self.short_code_var = tk.StringVar(value="")
+        self.progress_var = tk.StringVar(value="Aktarım hedefini ve ebatları seçip 'Aktarımı Başlat'a tıklayın.")
+
+        self._build_ui()
+        self._switch_target()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _build_ui(self) -> None:
+        # 1. Hedef seçimi (Camlar / Ürün Katalogları)
+        top_frame = ttk.LabelFrame(self, text="1. Aktarım Hedefi", padding=(12, 8))
+        top_frame.pack(fill=tk.X, padx=12, pady=(10, 6))
+
+        self.rb_glasses = ttk.Radiobutton(
+            top_frame,
+            text=f"Camlar (Tek Camlar — {len(self._single_items)} kayıt)",
+            value="glasses",
+            variable=self.target_var,
+            command=self._switch_target,
+        )
+        self.rb_glasses.pack(side=tk.LEFT, padx=(0, 18))
+
+        self.rb_catalog = ttk.Radiobutton(
+            top_frame,
+            text=f"Ürün Katalogları (Cam Kombinasyonları — {len(self._combo_items)} kayıt)",
+            value="catalog",
+            variable=self.target_var,
+            command=self._switch_target,
+        )
+        self.rb_catalog.pack(side=tk.LEFT)
+
+        if self._label:
+            ttk.Label(
+                top_frame,
+                text=f"Etiket: {self._label}",
+                foreground="#1D4ED8",
+            ).pack(side=tk.RIGHT)
+
+        # 2. Tek Camlar için hızlı boyutlandırma & cam tipi düzenleme paneli
+        self.size_frame = ttk.LabelFrame(
+            self,
+            text="2. Cam Boyutlandırma (Ebat Varyantı) ve Cam Tipi — Satır seçip tekil veya 'Tümüne Uygula' ile toplu değiştirin",
+            padding=(10, 8),
+        )
+        self.size_frame.pack(fill=tk.X, padx=12, pady=(0, 6))
+
+        row1 = ttk.Frame(self.size_frame)
+        row1.pack(fill=tk.X, pady=(0, 6))
+
+        ttk.Label(row1, text="Ebat Tipi:").pack(side=tk.LEFT, padx=(0, 4))
+        self.ebat_combo = ttk.Combobox(
+            row1,
+            textvariable=self.ebat_var,
+            values=list(EBAT_PRESETS.keys()),
+            state="readonly",
+            width=30,
+        )
+        self.ebat_combo.pack(side=tk.LEFT, padx=(0, 10))
+        self.ebat_combo.bind("<<ComboboxSelected>>", self._on_ebat_preset_changed)
+
+        ttk.Label(row1, text="En (mm):").pack(side=tk.LEFT, padx=(0, 4))
+        self.width_entry = ttk.Entry(row1, textvariable=self.width_var, width=7)
+        self.width_entry.pack(side=tk.LEFT, padx=(0, 8))
+
+        ttk.Label(row1, text="Boy (mm):").pack(side=tk.LEFT, padx=(0, 4))
+        self.height_entry = ttk.Entry(row1, textvariable=self.height_var, width=7)
+        self.height_entry.pack(side=tk.LEFT, padx=(0, 10))
+
+        self.btn_apply_all_size = ttk.Button(
+            row1,
+            text="Ebatı Tümüne Uygula",
+            command=self._on_apply_size_to_all,
+        )
+        self.btn_apply_all_size.pack(side=tk.RIGHT)
+
+        row2 = ttk.Frame(self.size_frame)
+        row2.pack(fill=tk.X)
+
+        ttk.Label(row2, text="Cam Tipi:").pack(side=tk.LEFT, padx=(0, 4))
+        self.glass_type_combo = ttk.Combobox(
+            row2,
+            textvariable=self.glass_type_var,
+            values=list(GLASS_TYPES),
+            state="readonly",
+            width=18,
+        )
+        self.glass_type_combo.pack(side=tk.LEFT, padx=(0, 10))
+
+        ttk.Label(row2, text="Kısa Kod:").pack(side=tk.LEFT, padx=(0, 4))
+        self.short_code_entry = ttk.Entry(row2, textvariable=self.short_code_var, width=14)
+        self.short_code_entry.pack(side=tk.LEFT, padx=(0, 10))
+
+        self.btn_apply_selected = ttk.Button(
+            row2,
+            text="Seçili Satır(lar)a Uygula",
+            command=self._on_apply_to_selected,
+        )
+        self.btn_apply_selected.pack(side=tk.LEFT)
+
+        ttk.Label(
+            row2,
+            text="İpucu: Birden fazla camı Ctrl/Shift ile seçip farklı ebat atayabilirsiniz.",
+            foreground="#4B5563",
+        ).pack(side=tk.RIGHT)
+
+        # Ürün Katalogları bilgi notu (sadece catalog seçiliyken görünür)
+        self.catalog_hint = ttk.Label(
+            self,
+            text=(
+                "Not: Ürün Kataloglarına eklenecek cam kombinasyonlarının tek camları "
+                "önce GlassTR 'Camlar' bölümünde kayıtlı olmalıdır."
+            ),
+            foreground="#4B5563",
+            padding=(12, 0, 12, 6),
+        )
+
+        # 3. Önizleme tablosu
+        table_frame = ttk.Frame(self, padding=(12, 0, 12, 6))
+        table_frame.pack(fill=tk.BOTH, expand=True)
+
+        self.preview_tree = ttk.Treeview(table_frame, show="headings", selectmode="extended")
+        y_scroll = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, command=self.preview_tree.yview)
+        x_scroll = ttk.Scrollbar(table_frame, orient=tk.HORIZONTAL, command=self.preview_tree.xview)
+        self.preview_tree.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+
+        self.preview_tree.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+        x_scroll.grid(row=1, column=0, sticky="ew")
+        table_frame.rowconfigure(0, weight=1)
+        table_frame.columnconfigure(0, weight=1)
+        self.preview_tree.bind("<<TreeviewSelect>>", self._on_preview_select)
+
+        # 4. Canlı aktarım günlüğü
+        log_frame = ttk.LabelFrame(self, text="Aktarım Günlüğü", padding=(8, 4))
+        log_frame.pack(fill=tk.X, padx=12, pady=(0, 6))
+
+        self.log_text = tk.Text(log_frame, height=5, state=tk.DISABLED, wrap=tk.WORD)
+        self.log_text.pack(fill=tk.X)
+
+        # 5. İlerleme çubuğu ve alt butonlar
+        bottom_frame = ttk.Frame(self, padding=(12, 4, 12, 10))
+        bottom_frame.pack(fill=tk.X)
+
+        self.progressbar = ttk.Progressbar(bottom_frame, mode="determinate", length=220)
+        self.progressbar.pack(side=tk.LEFT, padx=(0, 10))
+
+        ttk.Label(bottom_frame, textvariable=self.progress_var, anchor=tk.W).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+
+        self.btn_close = ttk.Button(bottom_frame, text="Kapat", command=self._on_close)
+        self.btn_close.pack(side=tk.RIGHT, padx=(6, 0))
+
+        self.btn_stop = ttk.Button(
+            bottom_frame,
+            text="Durdur",
+            command=self._on_stop_transfer,
+            state=tk.DISABLED,
+        )
+        self.btn_stop.pack(side=tk.RIGHT, padx=(6, 0))
+
+        self.btn_start = ttk.Button(
+            bottom_frame,
+            text="Aktarımı Başlat",
+            command=self._on_start_transfer,
+        )
+        self.btn_start.pack(side=tk.RIGHT)
+
+    def _switch_target(self) -> None:
+        target = self.target_var.get()
+        for row_id in self.preview_tree.get_children():
+            self.preview_tree.delete(row_id)
+
+        if target == "glasses":
+            self.catalog_hint.pack_forget()
+            if not self.size_frame.winfo_ismapped():
+                self.size_frame.pack(fill=tk.X, padx=12, pady=(0, 6), before=self.preview_tree.master)
+            cols = ("idx", "name", "thickness", "glass_type", "short_code", "ebat_type", "dims")
+            self.preview_tree.configure(columns=cols)
+            headers = [
+                ("idx", "#", 40),
+                ("name", "Tek Cam (Ürün Adı)", 240),
+                ("thickness", "Kalınlık", 65),
+                ("glass_type", "Cam Tipi", 120),
+                ("short_code", "Kısa Kod", 95),
+                ("ebat_type", "Ebat Tipi", 210),
+                ("dims", "En × Boy (mm)", 115),
+            ]
+            for col_id, title, width in headers:
+                self.preview_tree.heading(col_id, text=title)
+                self.preview_tree.column(col_id, width=width, anchor=tk.CENTER if col_id in {"idx", "thickness", "dims"} else tk.W)
+            for idx, item in enumerate(self._single_items, start=1):
+                self.preview_tree.insert(
+                    "",
+                    tk.END,
+                    iid=str(idx - 1),
+                    values=(
+                        idx,
+                        item.name,
+                        item.thickness,
+                        item.glass_type,
+                        item.short_code,
+                        item.ebat_type,
+                        f"{item.width_mm} × {item.height_mm}",
+                    ),
+                )
+        else:
+            self.size_frame.pack_forget()
+            if not self.catalog_hint.winfo_ismapped():
+                self.catalog_hint.pack(fill=tk.X, before=self.preview_tree.master)
+            cols = ("idx", "structure", "cam1", "cam2", "title")
+            self.preview_tree.configure(columns=cols)
+            headers = [
+                ("idx", "#", 40),
+                ("structure", "Ürün Yapısı", 105),
+                ("cam1", "Cam 1", 215),
+                ("cam2", "Cam 2", 215),
+                ("title", "Ürün Adı", 300),
+            ]
+            for col_id, title, width in headers:
+                self.preview_tree.heading(col_id, text=title)
+                self.preview_tree.column(col_id, width=width, anchor=tk.CENTER if col_id == "idx" else tk.W)
+            for idx, item in enumerate(self._combo_items, start=1):
+                c1 = f"{item.layers[0][0]}{' (Temper)' if item.layers[0][1] else ''}" if len(item.layers) >= 1 else ""
+                c2 = f"{item.layers[1][0]}{' (Temper)' if item.layers[1][1] else ''}" if len(item.layers) >= 2 else ""
+                self.preview_tree.insert(
+                    "",
+                    tk.END,
+                    iid=str(idx - 1),
+                    values=(idx, item.structure, c1, c2, item.product_title),
+                )
+
+    def _on_ebat_preset_changed(self, _event=None) -> None:
+        preset = self.ebat_var.get()
+        w, h = EBAT_PRESETS.get(preset, (0, 0))
+        if w > 0 and h > 0:
+            self.width_var.set(str(w))
+            self.height_var.set(str(h))
+
+    def _on_preview_select(self, _event=None) -> None:
+        if self.target_var.get() != "glasses":
+            return
+        sel = self.preview_tree.selection()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(self._single_items):
+            item = self._single_items[idx]
+            self.ebat_var.set(item.ebat_type)
+            self.width_var.set(str(item.width_mm))
+            self.height_var.set(str(item.height_mm))
+            self.glass_type_var.set(item.glass_type)
+            self.short_code_var.set(item.short_code)
+
+    def _parse_dimensions(self) -> Optional[tuple[int, int]]:
+        try:
+            w = int(self.width_var.get().strip())
+            h = int(self.height_var.get().strip())
+            if w <= 0 or h <= 0:
+                raise ValueError
+            return w, h
+        except ValueError:
+            messagebox.showwarning("Geçersiz Ebat", "En ve Boy değerleri 0'dan büyük tam sayı (mm) olmalıdır.", parent=self)
+            return None
+
+    def _on_apply_size_to_all(self) -> None:
+        dims = self._parse_dimensions()
+        if dims is None:
+            return
+        w, h = dims
+        ebat = self.ebat_var.get()
+        for item in self._single_items:
+            item.ebat_type = ebat
+            item.width_mm = w
+            item.height_mm = h
+        self._switch_target()
+        self._append_log(f"Tüm tek camlara ebat uygulandı: {ebat} ({w} × {h} mm)")
+
+    def _on_apply_to_selected(self) -> None:
+        sel = self.preview_tree.selection()
+        if not sel:
+            messagebox.showinfo("Satır Seçin", "Önce tablodan en az bir tek cam satırı seçin.", parent=self)
+            return
+        dims = self._parse_dimensions()
+        if dims is None:
+            return
+        w, h = dims
+        ebat = self.ebat_var.get()
+        gtype = self.glass_type_var.get()
+        scode = self.short_code_var.get().strip()
+
+        for row_id in sel:
+            idx = int(row_id)
+            if 0 <= idx < len(self._single_items):
+                item = self._single_items[idx]
+                item.ebat_type = ebat
+                item.width_mm = w
+                item.height_mm = h
+                if gtype in GLASS_TYPES:
+                    item.glass_type = gtype
+                if len(sel) == 1 and scode:
+                    item.short_code = scode
+
+        self._switch_target()
+        for row_id in sel:
+            if self.preview_tree.exists(row_id):
+                self.preview_tree.selection_add(row_id)
+
+    def _append_log(self, msg: str) -> None:
+        self.log_text.configure(state=tk.NORMAL)
+        self.log_text.insert(tk.END, msg + "\n")
+        self.log_text.see(tk.END)
+        self.log_text.configure(state=tk.DISABLED)
+
+    def _set_running(self, running: bool) -> None:
+        self._is_running = running
+        ctrl_state = tk.DISABLED if running else tk.NORMAL
+        for widget in (
+            self.rb_glasses,
+            self.rb_catalog,
+            self.ebat_combo,
+            self.width_entry,
+            self.height_entry,
+            self.glass_type_combo,
+            self.short_code_entry,
+            self.btn_apply_all_size,
+            self.btn_apply_selected,
+            self.btn_start,
+            self.btn_close,
+        ):
+            widget.configure(state=ctrl_state)
+        self.btn_stop.configure(state=tk.NORMAL if running else tk.DISABLED)
+
+    def _on_start_transfer(self) -> None:
+        target = self.target_var.get()
+        items = self._single_items if target == "glasses" else self._combo_items
+        if not items:
+            messagebox.showwarning("Kayıt Yok", "Seçili hedef için aktarılacak kayıt bulunamadı.", parent=self)
+            return
+
+        self._stop_event.clear()
+        self._set_running(True)
+        self.progressbar.configure(maximum=len(items), value=0)
+        self._append_log(
+            f"--- GlassTR {'Camlar' if target == 'glasses' else 'Ürün Katalogları'} aktarımı başlatılıyor ({len(items)} kayıt) ---"
+        )
+
+        worker = threading.Thread(
+            target=self._transfer_worker,
+            args=(target,),
+            daemon=True,
+        )
+        worker.start()
+
+    def _on_stop_transfer(self) -> None:
+        self._stop_event.set()
+        self.progress_var.set("Durduruluyor...")
+
+    def _transfer_worker(self, target: str) -> None:
+        automator = GlassTRAutomator(
+            log_callback=lambda m: self.after(0, self._append_log, m),
+            progress_callback=lambda c, t, m: self.after(0, self._on_progress, c, t, m),
+            stop_event=self._stop_event,
+        )
+        try:
+            if target == "glasses":
+                summary = automator.transfer_single_glasses(list(self._single_items))
+            else:
+                summary = automator.transfer_combinations(list(self._combo_items))
+            self.after(0, self._on_transfer_done, summary, None)
+        except ImportError:
+            self.after(
+                0,
+                self._on_transfer_done,
+                None,
+                "Playwright kütüphanesi kurulu değil. Kurmak için: pip install playwright",
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.after(0, self._on_transfer_done, None, str(exc))
+
+    def _on_progress(self, current: int, total: int, message: str) -> None:
+        self.progressbar.configure(maximum=max(total, 1), value=current)
+        self.progress_var.set(message)
+
+    def _on_transfer_done(self, summary: Optional[TransferSummary], error: Optional[str]) -> None:
+        self._set_running(False)
+        if error:
+            self.progress_var.set("Aktarım hata ile sonlandı.")
+            self._append_log(f"HATA: {error}")
+            messagebox.showerror("GlassTR Aktarım Hatası", error, parent=self)
+            return
+
+        assert summary is not None
+        status_text = (
+            f"Tamamlandı: {summary.added}/{summary.total} eklendi"
+            + (f", {summary.failed} hata" if summary.failed else "")
+            + (" (durduruldu)" if summary.stopped else "")
+        )
+        self.progress_var.set(status_text)
+        self._append_log(f"--- {status_text} ---")
+        messagebox.showinfo("GlassTR Aktarımı Bitti", status_text, parent=self)
+
+    def _on_close(self) -> None:
+        if self._is_running:
+            messagebox.showinfo("Aktarım Devam Ediyor", "Kapatmak için önce 'Durdur' butonuna basın.", parent=self)
+            return
+        self.destroy()
 
 
 def main() -> None:
