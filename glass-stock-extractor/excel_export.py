@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
 
@@ -145,7 +147,7 @@ def _style_worksheet(ws) -> None:
 
 
 def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
-    """Ürün listesini iki sayfalı (.xlsx) Excel dosyasına aktarır.
+    """Ürün listesini iki sayfalı (.xlsx) Excel dosyasına atomik olarak aktarır.
 
     Sayfalar:
         - ``Bitmiş Ürünler``: Cam 1, Cam 2 (, ...) sütunları halinde birleşik ürünler.
@@ -156,10 +158,22 @@ def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    with pd.ExcelWriter(dest, engine="openpyxl") as writer:
-        finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
-        single_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
-        _style_worksheet(writer.sheets["Bitmiş Ürünler"])
-        _style_worksheet(writer.sheets["Tek Camlar"])
+    fd, tmp_name = tempfile.mkstemp(
+        dir=dest.parent,
+        prefix=f".{dest.stem}_",
+        suffix=dest.suffix or ".xlsx",
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with pd.ExcelWriter(tmp_path, engine="openpyxl") as writer:
+            finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
+            single_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
+            _style_worksheet(writer.sheets["Bitmiş Ürünler"])
+            _style_worksheet(writer.sheets["Tek Camlar"])
+        os.replace(tmp_path, dest)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     return dest
