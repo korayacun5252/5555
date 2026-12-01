@@ -107,6 +107,8 @@ class GlassStockApp:
         style = ttk.Style(self.root)
         if "clam" in style.theme_names():
             style.theme_use("clam")
+        style.configure("Treeview", rowheight=28)
+        style.configure("Treeview.Heading", padding=(6, 4))
 
         # Üst araç çubuğu
         toolbar = ttk.Frame(self.root, padding=(12, 10))
