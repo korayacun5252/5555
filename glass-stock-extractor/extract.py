@@ -198,7 +198,16 @@ def parse_llm_json_response(raw_text: str) -> list[str]:
     if not isinstance(data, list):
         raise ValueError(f"Beklenen JSON listesi alınamadı: {type(data).__name__}")
 
-    return [str(item).strip() for item in data if str(item).strip()]
+    results: list[str] = []
+    for item in data:
+        if not isinstance(item, str):
+            raise ValueError(
+                f"Model yanıtında geçersiz ürün değeri (metin bekleniyordu): {item!r}"
+            )
+        stripped = item.strip()
+        if stripped:
+            results.append(stripped)
+    return results
 
 
 def extract_with_openai(image_path: str | Path, model: str = DEFAULT_OPENAI_MODEL) -> list[str]:

@@ -78,6 +78,12 @@ class TestGlassStockExtractor(unittest.TestCase):
             ["4 mm FÜME + 4 mm DC"],
         )
 
+        with self.assertRaises(ValueError):
+            extract.parse_llm_json_response('[null, "4 mm FÜME"]')
+
+        with self.assertRaises(ValueError):
+            extract.parse_llm_json_response('[{"name": "4 mm FÜME"}]')
+
     def test_export_to_excel_and_cli_with_mocked_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "cikti.xlsx"
