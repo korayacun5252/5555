@@ -201,6 +201,47 @@ class TestGlassParserAndExport(unittest.TestCase):
         _, single_df = build_sheets_data(["4+4+4 LAMİNE CAM + 4 mm DC"])
         self.assertEqual(single_df.iloc[0]["Kalınlık (mm)"], "4+4+4")
 
+    def test_label_prefix_applied_across_all_sheets(self) -> None:
+        products = [
+            "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+            "4 mm DC + 4 mm SİYAH BOYALI CAM",
+        ]
+        finished_df, single_df = build_sheets_data(products, label="POLEVA")
+        combos_df = build_combinations_df(products, label="POLEVA")
+
+        self.assertEqual(
+            finished_df.iloc[0].tolist(),
+            ["POLEVA 4 MM FÜME", "POLEVA 4 MM SİYAH BOYALI CAM"],
+        )
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            [
+                "POLEVA 4 MM FÜME",
+                "POLEVA 4 MM SİYAH BOYALI CAM",
+                "POLEVA 4 MM DÜZCAM",
+            ],
+        )
+        self.assertEqual(single_df["Kalınlık (mm)"].tolist(), ["4", "4", "4"])
+        self.assertEqual(
+            single_df["GlassTR Cam Tipi"].tolist(),
+            ["Renkli Düzcam", "Diğer", "Düzcam"],
+        )
+        self.assertEqual(
+            combos_df.iloc[0].tolist(),
+            [
+                "Isıcam İkili",
+                "POLEVA 4 MM FÜME",
+                "Hayır",
+                "POLEVA 4 MM SİYAH BOYALI CAM",
+                "Hayır",
+                "POLEVA 4 MM FÜME + 4 MM SİYAH BOYALI CAM",
+            ],
+        )
+
+        # Boş etiket ön ek eklememeli
+        _, single_empty = build_sheets_data(products, label="   ")
+        self.assertEqual(single_empty["Tek Cam"].iloc[0], "4 MM FÜME")
+
     def test_export_to_excel_creates_three_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",

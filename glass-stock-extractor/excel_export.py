@@ -112,6 +112,18 @@ def tr_upper(text: str) -> str:
     return text.translate(_TR_UPPER_MAP).upper()
 
 
+def apply_label_prefix(name: str, label: str = "") -> str:
+    """Etiket (ön ek) girildiyse adın başına ekler; zaten varsa tekrarlamaz."""
+    prefix = " ".join(label.strip().split())
+    if not prefix or not name:
+        return name
+    upper_name = tr_upper(name)
+    upper_prefix = tr_upper(prefix)
+    if upper_name == upper_prefix or upper_name.startswith(f"{upper_prefix} "):
+        return name
+    return f"{prefix} {name}"
+
+
 def normalize_component(component: str) -> str:
     """Tek bir cam bileşenini normalize eder.
 
@@ -165,13 +177,17 @@ def extract_products_from_text(ocr_text: str) -> List[str]:
     return extracted
 
 
-def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def build_sheets_data(
+    products: Sequence[str],
+    label: str = "",
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Ürün listesinden 'Bitmiş Ürünler' ve 'Tek Camlar' DataFrame'lerini üretir.
 
     Returns:
         (finished_df, single_df):
             - finished_df: ``Cam 1``, ``Cam 2`` (gerekirse ``Cam 3``, ...) sütunları.
-            - single_df: ``Tek Cam`` sütununda tüm bileşenlerin tekilleştirilmiş listesi.
+            - single_df: ``Tek Cam``, ``Kalınlık (mm)``, ``GlassTR Cam Tipi`` sütunlarıyla
+              tüm bileşenlerin tekilleştirilmiş listesi.
     """
     parsed_rows: List[List[str]] = []
     unique_singles: List[str] = []
@@ -182,7 +198,7 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
         if not components:
             continue
         if len(components) >= 2:
-            parsed_rows.append(components)
+            parsed_rows.append([apply_label_prefix(comp, label) for comp in components])
         for comp in components:
             base_comp, _ = split_temper_flag(comp)
             if base_comp and base_comp not in seen_singles:
@@ -197,7 +213,7 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
     finished_df = pd.DataFrame(padded_rows, columns=col_names)
     single_rows = [
         {
-            "Tek Cam": comp,
+            "Tek Cam": apply_label_prefix(comp, label),
             "Kalınlık (mm)": extract_thickness_mm(comp),
             "GlassTR Cam Tipi": infer_glasstr_glass_type(comp),
         }
@@ -210,11 +226,15 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
     return finished_df, single_df
 
 
-def build_combinations_df(products: Sequence[str]) -> pd.DataFrame:
+def build_combinations_df(
+    products: Sequence[str],
+    label: str = "",
+) -> pd.DataFrame:
     """GlassTR 'Ürün katalog -> Yeni ürün ekle' yapısına uyumlu 'Cam Kombinasyonları' tablosu üretir.
 
     - Yalnızca 2 veya daha fazla cam içeren birleşik ürünleri alır ve birebir tekrarları tekilleştirir.
     - Her katman için temel cam adını ve Temper ('Evet' / 'Hayır') bilgisini ayırır.
+    - ``label`` verildiyse tüm cam adlarının ve ürün adının başına ön ek olarak ekler.
     """
     parsed_combos: List[Tuple[List[Tuple[str, bool]], str]] = []
     seen_keys: set[Tuple[Tuple[str, bool], ...]] = set()
@@ -228,7 +248,7 @@ def build_combinations_df(products: Sequence[str]) -> pd.DataFrame:
         if key in seen_keys:
             continue
         seen_keys.add(key)
-        product_title = " + ".join(components)
+        product_title = apply_label_prefix(" + ".join(components), label)
         parsed_combos.append((layers, product_title))
 
     max_layers = max((len(layers) for layers, _ in parsed_combos), default=2)
@@ -246,7 +266,7 @@ def build_combinations_df(products: Sequence[str]) -> pd.DataFrame:
         for idx in range(num_layers):
             if idx < len(layers):
                 base_name, is_tempered = layers[idx]
-                row.extend([base_name, "Evet" if is_tempered else "Hayır"])
+                row.extend([apply_label_prefix(base_name, label), "Evet" if is_tempered else "Hayır"])
             else:
                 row.extend(["", ""])
         row.append(product_title)
@@ -271,7 +291,11 @@ def _style_worksheet(ws) -> None:
         ws.column_dimensions[get_column_letter(col_idx)].width = max(max_len + 4, 16)
 
 
-def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
+def export_to_excel(
+    products: Iterable[str],
+    output_path: str | Path,
+    label: str = "",
+) -> Path:
     """Ürün listesini üç sayfalı (.xlsx) Excel dosyasına atomik olarak aktarır.
 
     Sayfalar:
@@ -280,8 +304,8 @@ def export_to_excel(products: Iterable[str], output_path: str | Path) -> Path:
         - ``Cam Kombinasyonları``: GlassTR Ürün Katalog için tekilleştirilmiş kombinasyon listesi.
     """
     product_list = list(products)
-    finished_df, single_df = build_sheets_data(product_list)
-    combinations_df = build_combinations_df(product_list)
+    finished_df, single_df = build_sheets_data(product_list, label=label)
+    combinations_df = build_combinations_df(product_list, label=label)
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
 

@@ -16,6 +16,7 @@ import pytesseract
 from PIL import Image, ImageEnhance
 
 from excel_export import (
+    apply_label_prefix,
     build_combinations_df,
     build_sheets_data,
     collect_images_from_folder,
@@ -101,9 +102,11 @@ class GlassStockApp:
         self._products: List[str] = []
         self._inline_editor: Optional[ttk.Entry] = None
         self._is_processing = False
+        self.label_var = tk.StringVar(value="")
 
         self._build_ui()
-        self._update_status("Hazır. Başlamak için 'Fotoğraf Seç' butonuna tıklayın.")
+        self.label_var.trace_add("write", lambda *_args: self._refresh_table())
+        self._update_status("Hazır. Başlamak için 'Fotoğraf Seç' veya 'Klasör Seç' butonuna tıklayın.")
 
     def _build_ui(self) -> None:
         style = ttk.Style(self.root)
@@ -150,6 +153,19 @@ class GlassStockApp:
             command=self._on_export_excel,
         )
         self.btn_export.pack(side=tk.RIGHT)
+
+        # Etiket (Ön Ek) alanı
+        label_frame = ttk.Frame(self.root, padding=(12, 0, 12, 6))
+        label_frame.pack(fill=tk.X)
+
+        ttk.Label(label_frame, text="Etiket (Ön Ek):").pack(side=tk.LEFT, padx=(0, 6))
+        self.label_entry = ttk.Entry(label_frame, textvariable=self.label_var, width=24)
+        self.label_entry.pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Label(
+            label_frame,
+            text="Opsiyonel — örn. POLEVA yazarsanız tüm tek cam ve kombinasyon adlarının başına eklenir.",
+            foreground="#4B5563",
+        ).pack(side=tk.LEFT)
 
         # Bilgi şeridi
         hint = ttk.Label(
@@ -221,6 +237,7 @@ class GlassStockApp:
             self.btn_delete,
             self.btn_clear,
             self.btn_export,
+            self.label_entry,
         ):
             btn.configure(state=state)
 
@@ -232,13 +249,14 @@ class GlassStockApp:
         for item_id in self.tree.get_children():
             self.tree.delete(item_id)
 
+        label = self.label_var.get()
         for idx, product in enumerate(self._products, start=1):
-            parts = parse_product(product)
+            parts = [apply_label_prefix(p, label) for p in parse_product(product)]
             cam1 = parts[0] if len(parts) >= 1 else ""
             cam2 = " + ".join(parts[1:]) if len(parts) >= 2 else ""
             self.tree.insert("", tk.END, iid=str(idx - 1), values=(idx, product, cam1, cam2))
 
-        finished_df, single_df = build_sheets_data(self._products)
+        finished_df, single_df = build_sheets_data(self._products, label=label)
         self.counts_var.set(
             f"Bitmiş Ürün: {len(finished_df)}  |  Tekil Cam: {len(single_df)}"
         )
@@ -484,16 +502,19 @@ class GlassStockApp:
             return
 
         try:
-            dest = export_to_excel(self._products, save_path)
-            finished_df, single_df = build_sheets_data(self._products)
-            combinations_df = build_combinations_df(self._products)
+            label = self.label_var.get()
+            dest = export_to_excel(self._products, save_path, label=label)
+            finished_df, single_df = build_sheets_data(self._products, label=label)
+            combinations_df = build_combinations_df(self._products, label=label)
             self._update_status(f"Excel kaydedildi: {dest}")
+            label_note = f"\n• Uygulanan Etiket: {label.strip()}" if label.strip() else ""
             messagebox.showinfo(
                 "Aktarım Tamamlandı",
                 f"Excel dosyası başarıyla oluşturuldu:\n{dest}\n\n"
                 f"• Bitmiş Ürünler: {len(finished_df)} satır\n"
                 f"• Tek Camlar (GlassTR Camlar): {len(single_df)} tekil cam\n"
-                f"• Cam Kombinasyonları (GlassTR Ürün Katalog): {len(combinations_df)} kombinasyon",
+                f"• Cam Kombinasyonları (GlassTR Ürün Katalog): {len(combinations_df)} kombinasyon"
+                f"{label_note}",
             )
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Excel Aktarım Hatası", f"Dosya kaydedilemedi:\n{exc}")

@@ -11,6 +11,7 @@ Stok ekran görüntülerindeki **4 - ÜRÜN / STOK / MAL** tablosundan çift cam
   - Baş/son boşlukları temizler, Türkçe uyumlu büyük harfe çevirir (`i → İ`, `ı → I`).
   - `DC` kısaltmasını otomatik olarak `DÜZCAM` olarak dönüştürür.
 - **Düzenlenebilir Tablo:** OCR hatalarını düzeltmek için satırlara çift tıklayarak düzenleme, yeni satır ekleme ve silme yapılabilir.
+- **Etiket (Ön Ek) Desteği:** Uygulamadaki **Etiket (Ön Ek)** kutusuna bir isim (örn. `POLEVA`) yazarsanız, oluşturulan tüm **Tek Camlar**, **Bitmiş Ürünler** ve **Cam Kombinasyonları** adlarının başına otomatik olarak o etiket eklenir (boş bırakılırsa ön ek eklenmez).
 - **Üç Sayfalı Excel Çıktısı (GlassTR Uyumlu):**
   - **`Bitmiş Ürünler`:** `Cam 1` ve `Cam 2` sütunları halinde birleşik ürünler.
   - **`Tek Camlar`:** GlassTR **Camlar** (`/glasses`) bölümüne sırasıyla eklenecek tekrarsız tek cam listesi (`Tek Cam`, `Kalınlık (mm)`, `GlassTR Cam Tipi`).
