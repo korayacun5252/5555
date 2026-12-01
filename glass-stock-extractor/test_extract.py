@@ -180,6 +180,21 @@ class TestGlassStockExtractor(unittest.TestCase):
 
             self.assertEqual(img_path.read_bytes(), original_bytes)
 
+    def test_export_neutralizes_excel_formulas(self) -> None:
+        finished_df, unique_df = extract.process_products(["=1+1 + 4 mm FÜME"])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "safe.xlsx"
+            extract.export_to_excel(finished_df, unique_df, out_path)
+
+            wb = load_workbook(out_path, data_only=False)
+            for sheet_name in ("Bitmiş Ürünler", "Tek Camlar"):
+                ws = wb[sheet_name]
+                for row in ws.iter_rows(min_row=2):
+                    for cell in row:
+                        self.assertNotEqual(cell.data_type, "f")
+            self.assertTrue(str(wb["Bitmiş Ürünler"]["A2"].value).startswith("'="))
+            self.assertTrue(str(wb["Tek Camlar"]["A2"].value).startswith("'="))
+
 
 if __name__ == "__main__":
     unittest.main()

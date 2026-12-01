@@ -117,6 +117,16 @@ def process_products(
     return finished_df, unique_df
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_excel_value(value: object) -> object:
+    """Neutralize leading formula characters so Excel treats values as plain text."""
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
 def export_to_excel(
     finished_df: pd.DataFrame,
     unique_df: pd.DataFrame,
@@ -126,9 +136,12 @@ def export_to_excel(
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    safe_finished = finished_df.apply(lambda col: col.map(sanitize_excel_value))
+    safe_unique = unique_df.apply(lambda col: col.map(sanitize_excel_value))
+
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
-        finished_df.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
-        unique_df.to_excel(writer, sheet_name="Tek Camlar", index=False)
+        safe_finished.to_excel(writer, sheet_name="Bitmiş Ürünler", index=False)
+        safe_unique.to_excel(writer, sheet_name="Tek Camlar", index=False)
 
         for sheet_name in ("Bitmiş Ürünler", "Tek Camlar"):
             ws = writer.sheets[sheet_name]
