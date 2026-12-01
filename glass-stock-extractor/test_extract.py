@@ -1,3 +1,5 @@
+import base64
+import io
 import os
 import tempfile
 import unittest
@@ -6,6 +8,7 @@ from unittest.mock import patch
 
 import pandas as pd
 from openpyxl import load_workbook
+from PIL import Image
 
 import extract
 
@@ -118,6 +121,19 @@ class TestGlassStockExtractor(unittest.TestCase):
     def test_no_full_name_option(self) -> None:
         finished_df, _ = extract.process_products(SAMPLE_ROWS, include_full_name=False)
         self.assertEqual(list(finished_df.columns), ["Cam 1", "Cam 2"])
+
+    def test_encode_image_applies_exif_orientation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_path = Path(tmpdir) / "rotated.jpg"
+            img = Image.new("RGB", (40, 20), color="white")
+            exif = img.getexif()
+            exif[274] = 6  # Rotate 90 degrees CW -> dimensions become 20x40
+            img.save(img_path, format="JPEG", exif=exif)
+
+            b64, media_type = extract.encode_image(img_path)
+            self.assertEqual(media_type, "image/jpeg")
+            with Image.open(io.BytesIO(base64.b64decode(b64))) as decoded:
+                self.assertEqual(decoded.size, (20, 40))
 
 
 if __name__ == "__main__":

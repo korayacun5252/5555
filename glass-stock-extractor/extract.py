@@ -15,7 +15,7 @@ from typing import Sequence
 
 import pandas as pd
 from openpyxl.styles import Font
-from PIL import Image
+from PIL import Image, ImageOps
 
 VISION_PROMPT = (
     'Bu ekran görüntüsündeki "4 - ÜRÜN / STOK / MAL" tablosunda yer alan '
@@ -154,9 +154,12 @@ def encode_image(image_path: str | Path) -> tuple[str, str]:
 
     with Image.open(path) as img:
         fmt = (img.format or "PNG").upper()
+        transposed = ImageOps.exif_transpose(img)
         if fmt == "JPEG":
             media_type = "image/jpeg"
             save_fmt = "JPEG"
+            if transposed.mode not in ("RGB", "L"):
+                transposed = transposed.convert("RGB")
         elif fmt == "WEBP":
             media_type = "image/webp"
             save_fmt = "WEBP"
@@ -165,7 +168,7 @@ def encode_image(image_path: str | Path) -> tuple[str, str]:
             save_fmt = "PNG"
 
         buf = io.BytesIO()
-        img.save(buf, format=save_fmt)
+        transposed.save(buf, format=save_fmt)
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
 
     return b64, media_type
