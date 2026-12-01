@@ -97,6 +97,19 @@ class TestGlassParserAndExport(unittest.TestCase):
             ],
         )
 
+    def test_single_glass_row_excluded_from_finished_products(self) -> None:
+        products = [
+            "4 mm DC",
+            "4 mm FÜME + 4 mm SİYAH BOYALI CAM",
+        ]
+        finished_df, single_df = build_sheets_data(products)
+        self.assertEqual(len(finished_df), 1)
+        self.assertEqual(finished_df.iloc[0].tolist(), ["4 MM FÜME", "4 MM SİYAH BOYALI CAM"])
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            ["4 MM DÜZCAM", "4 MM FÜME", "4 MM SİYAH BOYALI CAM"],
+        )
+
     def test_export_to_excel_creates_two_sheets(self) -> None:
         products = [
             "4 mm FÜME + 4 mm SİYAH BOYALI CAM",

@@ -408,6 +408,22 @@ class GlassStockApp:
             )
             return
 
+        incomplete_rows = [
+            idx
+            for idx, product in enumerate(self._products, start=1)
+            if len(parse_product(product)) < 2
+        ]
+        if incomplete_rows:
+            rows_str = ", ".join(str(i) for i in incomplete_rows)
+            proceed = messagebox.askyesno(
+                "Eksik Bileşen Uyarısı",
+                f"Şu satırlarda '+' ile ayrılmış ikinci cam bulunmuyor: {rows_str}\n\n"
+                "Bu satırlar 'Bitmiş Ürünler' sayfasına eklenmeyecek, yalnızca 'Tek Camlar' "
+                "listesine dahil edilecektir.\n\nYine de aktarmak istiyor musunuz?",
+            )
+            if not proceed:
+                return
+
         save_path = filedialog.asksaveasfilename(
             title="Excel Dosyasını Kaydet",
             defaultextension=".xlsx",

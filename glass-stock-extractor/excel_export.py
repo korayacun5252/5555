@@ -114,7 +114,8 @@ def build_sheets_data(products: Sequence[str]) -> Tuple[pd.DataFrame, pd.DataFra
         components = parse_product(product)
         if not components:
             continue
-        parsed_rows.append(components)
+        if len(components) >= 2:
+            parsed_rows.append(components)
         for comp in components:
             if comp not in seen_singles:
                 seen_singles.add(comp)
