@@ -112,6 +112,10 @@ def tr_upper(text: str) -> str:
     return text.translate(_TR_UPPER_MAP).upper()
 
 
+_NUMERIC_PREFIX_RE = re.compile(r"^\d+(?:[.,]\d+)?(?:\+\d+(?:[.,]\d+)?)*$")
+_MM_UNIT_PREFIX_RE = re.compile(r"^MM\b")
+
+
 def apply_label_prefix(name: str, label: str = "") -> str:
     """Etiket (ön ek) girildiyse adın başına ekler; zaten varsa tekrarlamaz."""
     prefix = " ".join(label.strip().split())
@@ -119,8 +123,13 @@ def apply_label_prefix(name: str, label: str = "") -> str:
         return name
     upper_name = tr_upper(name)
     upper_prefix = tr_upper(prefix)
-    if upper_name == upper_prefix or upper_name.startswith(f"{upper_prefix} "):
+    if upper_name == upper_prefix:
         return name
+    if upper_name.startswith(f"{upper_prefix} "):
+        remainder = upper_name[len(upper_prefix) + 1 :]
+        # Sayısal etiket (örn. '4') cam kalınlığı ('4 MM ...') ile çakışıyorsa ön eki atlama
+        if not (_NUMERIC_PREFIX_RE.match(upper_prefix) and _MM_UNIT_PREFIX_RE.match(remainder)):
+            return name
     return f"{prefix} {name}"
 
 

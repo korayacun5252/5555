@@ -344,6 +344,21 @@ class TestGlassParserAndExport(unittest.TestCase):
         self.assertEqual(combos_df.iloc[0]["Cam 1"], "POLEVA 4 MM FÜME")
         self.assertEqual(combos_df.iloc[0]["Cam 2"], "POLEVA 4 MM DÜZCAM")
 
+    def test_numeric_label_matching_thickness_not_skipped(self) -> None:
+        products = ["4 mm FÜME + 6 mm DC"]
+        _, single_df = build_sheets_data(products, label="4")
+        combos_df = build_combinations_df(products, label="4")
+
+        self.assertEqual(
+            single_df["Tek Cam"].tolist(),
+            ["4 4 MM FÜME", "4 6 MM DÜZCAM"],
+        )
+        self.assertEqual(combos_df.iloc[0]["Cam 1"], "4 4 MM FÜME")
+        self.assertEqual(combos_df.iloc[0]["Ürün Adı"], "4 4 MM FÜME + 6 MM DÜZCAM")
+        # Zaten '4 ' ön ekli girdi tekrarlanmamalı
+        _, single_idempotent = build_sheets_data(["4 4 mm FÜME + 6 mm DC"], label="4")
+        self.assertEqual(single_idempotent["Tek Cam"].iloc[0], "4 4 MM FÜME")
+
 
 if __name__ == "__main__":
     unittest.main()
