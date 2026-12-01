@@ -316,6 +316,18 @@ class TestGlassParserAndExport(unittest.TestCase):
                 ],
             )
 
+    def test_formula_like_label_exported_as_plain_text(self) -> None:
+        products = ["4 mm FÜME + 4 mm DC"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "formula_safe.xlsx"
+            export_to_excel(products, out_path, label="=SUM(1,1)")
+            wb = openpyxl.load_workbook(out_path, data_only=False)
+            for sheet_name in wb.sheetnames:
+                ws = wb[sheet_name]
+                for row in ws.iter_rows(min_row=2):
+                    for cell in row:
+                        self.assertNotEqual(cell.data_type, "f", f"Formula cell in {sheet_name}: {cell.value}")
+
 
 if __name__ == "__main__":
     unittest.main()

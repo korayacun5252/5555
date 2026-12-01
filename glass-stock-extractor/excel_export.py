@@ -286,6 +286,12 @@ def _style_worksheet(ws) -> None:
 
     ws.freeze_panes = "A2"
 
+    # Metin hücrelerinin (örn. '=' ile başlayan etiketler) Excel formülü olarak yazılmasını engelle
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            if isinstance(cell.value, str) and cell.data_type == "f":
+                cell.data_type = "s"
+
     for col_idx, column_cells in enumerate(ws.columns, start=1):
         max_len = max((len(str(cell.value or "")) for cell in column_cells), default=10)
         ws.column_dimensions[get_column_letter(col_idx)].width = max(max_len + 4, 16)
